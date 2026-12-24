@@ -64,7 +64,7 @@ models.
   context usage, image count, tokens, cache hit %, overall and per-turn PP/TG
   speeds, TTFT, wall time, subagent usage, and goal status. Labels use words
   (`input`, `output`, `cache read`, `cache write`) instead of arrows/R/W.
-  `ctrl+shift+a` toggles the panel; the shortcut is shown in the footer.
+  `ctrl+alt+a` toggles the panel; the shortcut is shown in the footer.
   `/metrics` also toggles it; in RPC mode `/metrics` shows the report widget.
   The old `metrics` / `metrics-turn` footer statuses are removed.
 - **Images:** context keeps at most `harness.images.budget` (default 32) images.

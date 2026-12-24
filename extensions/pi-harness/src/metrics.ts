@@ -249,10 +249,10 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
 
   const updateShortcutStatus = (ctx: any) => {
     if (!ctx.hasUI) return;
-    let text = "ctrl+shift+a analytics";
+    let text = "ctrl+alt+a analytics";
     if (panelHandle) {
-      if (panelHandle.isHidden()) text = "ctrl+shift+a show analytics";
-      else if (panelHandle.getBounds?.()) text = "ctrl+shift+a hide analytics";
+      if (panelHandle.isHidden()) text = "ctrl+alt+a show analytics";
+      else if (panelHandle.getBounds?.()) text = "ctrl+alt+a hide analytics";
     }
     ctx.ui.setStatus("analytics", text);
   };
@@ -470,7 +470,7 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
     if (lastCtx) updatePanel(lastCtx);
   });
 
-  pi.registerShortcut("ctrl+shift+a", {
+  pi.registerShortcut("ctrl+alt+a", {
     description: "Toggle analytics panel",
     handler: async (ctx) => {
       togglePanel(ctx);
