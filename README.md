@@ -60,11 +60,13 @@ models.
   rewritten to `ds41-flash`; tool turns sample `temperature 0.6`, `top_k 40`;
   thinking high/off; optional `TIRITH_API_KEY` (unset sends sentinel `N/A`).
 - **Analytics:** a right-side TUI overlay panel (non-capturing, shown when the
-  terminal is at least 120x24) with verbose session/turn metrics: model,
+  terminal is at least 130x24) with verbose session/turn metrics: model,
   context usage, image count, tokens, cache hit %, overall and per-turn PP/TG
-  speeds, TTFT, wall time, subagent usage, and goal status. `/metrics` toggles
-  the panel; in RPC mode `/metrics` shows the report widget. Footer status keys
-  are no longer used, so Pi's built-in footer stays uncluttered.
+  speeds, TTFT, wall time, subagent usage, and goal status. Labels use words
+  (`input`, `output`, `cache read`, `cache write`) instead of arrows/R/W.
+  `ctrl+shift+a` toggles the panel; the shortcut is shown in the footer.
+  `/metrics` also toggles it; in RPC mode `/metrics` shows the report widget.
+  The old `metrics` / `metrics-turn` footer statuses are removed.
 - **Images:** context keeps at most `harness.images.budget` (default 32) images.
   When over budget, oldest images are evicted in steps (default 25% of budget)
   and stay dropped until compaction/tree change. Images are resized to the

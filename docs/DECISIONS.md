@@ -246,11 +246,13 @@
 - **Status:** accepted
 - **Context:** Footer status keys were cramped, duplicated, and hard to read.
 - **Decision:** render analytics in a non-capturing TUI overlay anchored
-  top-right (`width: 44`, visible on terminals at least 120x24) with verbose
+  top-right (`width: 50`, visible on terminals at least 130x24) with verbose
   lines for model, context, images, tokens, cache hit, PP/TG speeds, TTFT, last
-  turn, subagents, and goal status. `/metrics` toggles the panel; RPC mode keeps
+  turn, subagents, and goal status. Use words (`input`, `output`, `cache read`,
+  `cache write`) instead of arrows/R/W. `ctrl+shift+a` toggles the panel and the
+  shortcut is shown in the footer; `/metrics` also toggles it. RPC mode keeps
   the report widget.
 - **Consequences:**
-  - Pi's built-in footer is left uncluttered.
+  - Pi's built-in footer is left uncluttered except for the shortcut hint.
   - The panel does not capture keyboard focus, so the editor remains usable.
   - On narrow terminals the panel is hidden automatically.

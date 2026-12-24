@@ -190,23 +190,29 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
     lines.push(label("Context") + value(contextText));
     lines.push(label("Images") + value(`${images} / ${config.images.budget}`));
     lines.push(label("Turns") + value(String(usage.turns)));
-    lines.push(label("Tokens") + value(`↑${formatTokens(usage.input)} ↓${formatTokens(usage.output)}`));
+    lines.push(
+      label("Tokens") + value(`input ${formatTokens(usage.input)} · output ${formatTokens(usage.output)}`),
+    );
     lines.push(
       label("Cache") +
-        value(`R${formatTokens(usage.cacheRead)} W${formatTokens(usage.cacheWrite)} · hit ${formatPercent(cacheHitPct)}`),
+        value(`read ${formatTokens(usage.cacheRead)} · write ${formatTokens(usage.cacheWrite)} · hit ${formatPercent(cacheHitPct)}`),
     );
-    lines.push(label("Reason") + value(`${formatTokens(usage.reasoning)} · total ${formatTokens(usage.totalTokens)}`));
+    lines.push(
+      label("Reasoning") + value(`${formatTokens(usage.reasoning)} · total ${formatTokens(usage.totalTokens)}`),
+    );
     lines.push(label("Speed") + value(`PP ${formatSpeed(ppSpeed)} · TG ${formatSpeed(tgSpeed)}`));
     lines.push(label("TTFT") + value(avgTtft > 0 ? `${(avgTtft / 1000).toFixed(2)}s` : "n/a"));
 
     if (lastTurn) {
       const s = lastTurn.speed;
       lines.push(accent(`Last turn #${lastTurn.index}`));
+      lines.push(`  ${label("input")}${value(formatTokens(lastTurn.usage.input))}`);
+      lines.push(`  ${label("output")}${value(formatTokens(lastTurn.usage.output))}`);
       lines.push(
-        `  ${label("tokens")}${value(`↑${formatTokens(lastTurn.usage.input)} ↓${formatTokens(lastTurn.usage.output)} R${formatTokens(lastTurn.usage.cacheRead)}`)}`,
+        `  ${label("cache")}${value(`read ${formatTokens(lastTurn.usage.cacheRead)} · hit ${formatPercent(s.cacheHitPct)}`)}`,
       );
       lines.push(
-        `  ${label("cache")}${value(`${formatPercent(s.cacheHitPct)} · PP ${formatSpeed(s.ppSpeed)} · TG ${formatSpeed(s.tgSpeed)}`)}`,
+        `  ${label("speed")}${value(`PP ${formatSpeed(s.ppSpeed)} · TG ${formatSpeed(s.tgSpeed)}`)}`,
       );
       lines.push(
         `  ${label("timing")}${value(`TTFT ${s.ttftMs > 0 ? `${(s.ttftMs / 1000).toFixed(2)}s` : "n/a"} · wall ${s.wallMs > 0 ? `${(s.wallMs / 1000).toFixed(2)}s` : "n/a"}`)}`,
@@ -218,9 +224,14 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
       lines.push(accent("Subagents"));
       lines.push(`  ${value(`${subagents.runs} runs (${subagents.completed} ok, ${subagents.failed} fail)`)}`);
       lines.push(
-        `  ${label("tokens")}${value(`↑${formatTokens(su.input)} ↓${formatTokens(su.output)} R${formatTokens(su.cacheRead)}`)}`,
+        `  ${label("input")}${value(formatTokens(su.input))}`,
       );
-      lines.push(`  ${label("cache")}${value(formatPercent(cacheHitPercent(su.cacheRead, su.input, su.cacheWrite)))}`);
+      lines.push(
+        `  ${label("output")}${value(formatTokens(su.output))}`,
+      );
+      lines.push(
+        `  ${label("cache")}${value(`read ${formatTokens(su.cacheRead)} · hit ${formatPercent(cacheHitPercent(su.cacheRead, su.input, su.cacheWrite))}`)}`,
+      );
     }
 
     if (goal) {
@@ -228,12 +239,22 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
       lines.push(
         label("Goal") + value(`${goal.status} ${goal.rounds}/${goal.maxRounds} · ${formatTokens(goal.tokensUsed)}${budget} tok`),
       );
-      if (goal.reason) lines.push(`  ${theme.fg("dim", truncateToWidth(String(goal.reason), 38))}`);
+      if (goal.reason) lines.push(`  ${theme.fg("dim", truncateToWidth(String(goal.reason), 42))}`);
     } else {
       lines.push(label("Goal") + value("none"));
     }
 
-    return lines.map((line) => truncateToWidth(line, 40));
+    return lines.map((line) => truncateToWidth(line, 46));
+  };
+
+  const updateShortcutStatus = (ctx: any) => {
+    if (!ctx.hasUI) return;
+    let text = "ctrl+shift+a analytics";
+    if (panelHandle) {
+      if (panelHandle.isHidden()) text = "ctrl+shift+a show analytics";
+      else if (panelHandle.getBounds?.()) text = "ctrl+shift+a hide analytics";
+    }
+    ctx.ui.setStatus("analytics", text);
   };
 
   const ensurePanel = (ctx: any) => {
@@ -253,17 +274,32 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
         overlay: true,
         overlayOptions: {
           anchor: "top-right",
-          width: 44,
+          width: 50,
           maxHeight: "80%",
           margin: { top: 1, right: 1 },
           nonCapturing: true,
-          visible: (w: number, h: number) => w >= 120 && h >= 24,
+          visible: (w: number, h: number) => w >= 130 && h >= 24,
         },
         onHandle: (handle: any) => {
           panelHandle = handle;
+          updateShortcutStatus(ctx);
         },
       },
     );
+  };
+
+  const togglePanel = (ctx: any, forceHidden?: boolean): boolean => {
+    if (ctx.mode !== "tui" || !ctx.hasUI) return false;
+    ensurePanel(ctx);
+    if (!panelHandle) {
+      ctx.ui.notify("Analytics panel is not available in this terminal size.", "info");
+      return false;
+    }
+    const hidden = forceHidden ?? !panelHandle.isHidden();
+    panelHandle.setHidden(hidden);
+    updateShortcutStatus(ctx);
+    ctx.ui.notify(hidden ? "Analytics panel hidden." : "Analytics panel shown.", "info");
+    return true;
   };
 
   const updatePanel = (ctx: any) => {
@@ -276,6 +312,7 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
       panelComponent.invalidate();
       panelTui?.requestRender?.();
     }
+    updateShortcutStatus(ctx);
   };
 
   const reconstruct = (ctx: any) => {
@@ -327,9 +364,14 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
       ctx.ui.setStatus("metrics-turn", undefined);
     }
     updatePanel(ctx);
+    if (ctx.mode === "tui" && ctx.hasUI) {
+      ensurePanel(ctx);
+      updateShortcutStatus(ctx);
+    }
   });
 
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", async (_event, ctx) => {
+    if (ctx.hasUI) ctx.ui.setStatus("analytics", undefined);
     if (panelDone) {
       try {
         panelDone();
@@ -428,24 +470,20 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
     if (lastCtx) updatePanel(lastCtx);
   });
 
+  pi.registerShortcut("ctrl+shift+a", {
+    description: "Toggle analytics panel",
+    handler: async (ctx) => {
+      togglePanel(ctx);
+    },
+  });
+
   pi.registerCommand("metrics", {
     description: "Toggle the analytics panel (TUI) or show the metrics report (RPC)",
     handler: async (args, ctx) => {
       const command = args.trim().toLowerCase();
       if (ctx.mode === "tui" && ctx.hasUI) {
-        ensurePanel(ctx);
-        if (panelHandle) {
-          if (command === "clear") {
-            panelHandle.setHidden(true);
-            ctx.ui.notify("Analytics panel hidden.", "info");
-            return;
-          }
-          const hidden = panelHandle.isHidden();
-          panelHandle.setHidden(!hidden);
-          ctx.ui.notify(hidden ? "Analytics panel shown." : "Analytics panel hidden.", "info");
-        } else {
-          ctx.ui.notify("Analytics panel is not available in this terminal size.", "info");
-        }
+        if (command === "clear") togglePanel(ctx, true);
+        else togglePanel(ctx);
         return;
       }
 
