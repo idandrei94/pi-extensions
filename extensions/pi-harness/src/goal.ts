@@ -105,6 +105,7 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
 
   const persist = () => {
     pi.appendEntry("goal-state", { goal: goal ?? null });
+    pi.events.emit("goal:changed", goal ?? null);
   };
 
   const updateFooter = (ctx: any) => {

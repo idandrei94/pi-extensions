@@ -240,3 +240,17 @@
 - **Consequences:**
   - `pi` is available on PATH (`C:\Program Files\nodejs\pi.cmd`).
   - The repo remains portable; global Pi version is managed by npm.
+
+## ADR-020: Right-side analytics overlay panel
+
+- **Status:** accepted
+- **Context:** Footer status keys were cramped, duplicated, and hard to read.
+- **Decision:** render analytics in a non-capturing TUI overlay anchored
+  top-right (`width: 44`, visible on terminals at least 120x24) with verbose
+  lines for model, context, images, tokens, cache hit, PP/TG speeds, TTFT, last
+  turn, subagents, and goal status. `/metrics` toggles the panel; RPC mode keeps
+  the report widget.
+- **Consequences:**
+  - Pi's built-in footer is left uncluttered.
+  - The panel does not capture keyboard focus, so the editor remains usable.
+  - On narrow terminals the panel is hidden automatically.

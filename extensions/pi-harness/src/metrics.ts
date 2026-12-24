@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Box, Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import type { HarnessConfig } from "./config.ts";
 import {
   aggregateUsage,
@@ -25,6 +26,28 @@ interface SubagentTotals {
   completed: number;
   failed: number;
   usage: UsageLike & { reasoning: number; turns: number };
+}
+
+class AnalyticsPanel implements Component {
+  private readonly box: Box;
+
+  constructor(theme: any) {
+    this.box = new Box(1, 1, (text: string) => theme.bg("customMessageBg", text));
+  }
+
+  setLines(lines: string[]): void {
+    this.box.clear();
+    for (const line of lines) this.box.addChild(new Text(line, 0, 0));
+    this.box.invalidate();
+  }
+
+  render(width: number): string[] {
+    return this.box.render(width);
+  }
+
+  invalidate(): void {
+    this.box.invalidate();
+  }
 }
 
 function numberOrUndefined(value: unknown): number | undefined {
@@ -95,6 +118,18 @@ function emptySubagentTotals(): SubagentTotals {
   };
 }
 
+function latestGoal(ctx: any): any {
+  const entries = ctx.sessionManager?.getBranch?.() ?? ctx.sessionManager?.getEntries?.() ?? [];
+  let goal: any;
+  for (const entry of entries) {
+    if (entry.type === "custom" && entry.customType === "goal-state") {
+      const data = entry.data as any;
+      goal = data?.goal ?? data;
+    }
+  }
+  return goal;
+}
+
 export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
   let turnUsages: UsageLike[] = [];
   let totalPrefillSeconds = 0;
@@ -107,6 +142,13 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
   let requestStartTime = 0;
   let firstTokenTime: number | undefined;
   let currentTurnIndex = 0;
+
+  let panelComponent: AnalyticsPanel | undefined;
+  let panelTui: any;
+  let panelDone: (() => void) | undefined;
+  let panelHandle: any;
+  let panelTheme: any;
+  let lastCtx: any;
 
   const resetTurnTracking = () => {
     currentTelemetry = undefined;
@@ -122,44 +164,114 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
     return { usage, cacheHitPct, ppSpeed, tgSpeed };
   };
 
-  const footerText = (ctx: any): string => {
+  const buildPanelLines = (ctx: any, theme: any): string[] => {
     const { usage, cacheHitPct, ppSpeed, tgSpeed } = totals();
     const context = ctx.getContextUsage?.();
-    const ctxPart = context?.tokens != null
-      ? `ctx ${formatTokens(context.tokens)}/${formatTokens(context.contextWindow)} ${formatPercent(context.percent ?? 0)}`
-      : "ctx n/a";
+    const contextText =
+      context?.tokens != null
+        ? `${formatTokens(context.tokens)} / ${formatTokens(context.contextWindow)} (${formatPercent(context.percent ?? 0)})`
+        : "n/a";
     const images = countImagesInContext(ctx);
-    return [
-      ctxPart,
-      `cache ${formatPercent(cacheHitPct)}`,
-      `PP ${formatSpeed(ppSpeed)}`,
-      `TG ${formatSpeed(tgSpeed)}`,
-      `↑${formatTokens(usage.input)} ↓${formatTokens(usage.output)} R${formatTokens(usage.cacheRead)}`,
-      `img ${images}/${config.images.budget}`,
-      subagents.runs > 0 ? `sub ${subagents.runs}` : undefined,
-    ]
-      .filter(Boolean)
-      .join(" | ");
+    const model = ctx.model ? `${ctx.model.id} · ${ctx.thinkingLevel ?? "?"}` : "n/a";
+    const avgTtft = ttftSamples > 0 ? totalTtftMs / ttftSamples : 0;
+    const goal = latestGoal(ctx);
+
+    const label = (text: string) => theme.fg("muted", text.padEnd(10));
+    const value = (text: string) => theme.fg("text", text);
+    const accent = (text: string) => theme.fg("accent", text);
+
+    const lines: string[] = [];
+    lines.push(theme.bold(accent("Analytics")));
+    lines.push(label("Model") + value(model));
+    lines.push(label("Context") + value(contextText));
+    lines.push(label("Images") + value(`${images} / ${config.images.budget}`));
+    lines.push(label("Turns") + value(String(usage.turns)));
+    lines.push(label("Tokens") + value(`↑${formatTokens(usage.input)} ↓${formatTokens(usage.output)}`));
+    lines.push(
+      label("Cache") +
+        value(`R${formatTokens(usage.cacheRead)} W${formatTokens(usage.cacheWrite)} · hit ${formatPercent(cacheHitPct)}`),
+    );
+    lines.push(label("Reason") + value(`${formatTokens(usage.reasoning)} · total ${formatTokens(usage.totalTokens)}`));
+    lines.push(label("Speed") + value(`PP ${formatSpeed(ppSpeed)} · TG ${formatSpeed(tgSpeed)}`));
+    lines.push(label("TTFT") + value(avgTtft > 0 ? `${(avgTtft / 1000).toFixed(2)}s` : "n/a"));
+
+    if (lastTurn) {
+      const s = lastTurn.speed;
+      lines.push(accent(`Last turn #${lastTurn.index}`));
+      lines.push(
+        `  ${label("tokens")}${value(`↑${formatTokens(lastTurn.usage.input)} ↓${formatTokens(lastTurn.usage.output)} R${formatTokens(lastTurn.usage.cacheRead)}`)}`,
+      );
+      lines.push(
+        `  ${label("cache")}${value(`${formatPercent(s.cacheHitPct)} · PP ${formatSpeed(s.ppSpeed)} · TG ${formatSpeed(s.tgSpeed)}`)}`,
+      );
+      lines.push(
+        `  ${label("timing")}${value(`TTFT ${s.ttftMs > 0 ? `${(s.ttftMs / 1000).toFixed(2)}s` : "n/a"} · wall ${s.wallMs > 0 ? `${(s.wallMs / 1000).toFixed(2)}s` : "n/a"}`)}`,
+      );
+    }
+
+    if (subagents.runs > 0) {
+      const su = subagents.usage;
+      lines.push(accent("Subagents"));
+      lines.push(`  ${value(`${subagents.runs} runs (${subagents.completed} ok, ${subagents.failed} fail)`)}`);
+      lines.push(
+        `  ${label("tokens")}${value(`↑${formatTokens(su.input)} ↓${formatTokens(su.output)} R${formatTokens(su.cacheRead)}`)}`,
+      );
+      lines.push(`  ${label("cache")}${value(formatPercent(cacheHitPercent(su.cacheRead, su.input, su.cacheWrite)))}`);
+    }
+
+    if (goal) {
+      const budget = goal.tokenBudget !== undefined ? `/${formatTokens(goal.tokenBudget)}` : "";
+      lines.push(
+        label("Goal") + value(`${goal.status} ${goal.rounds}/${goal.maxRounds} · ${formatTokens(goal.tokensUsed)}${budget} tok`),
+      );
+      if (goal.reason) lines.push(`  ${theme.fg("dim", truncateToWidth(String(goal.reason), 38))}`);
+    } else {
+      lines.push(label("Goal") + value("none"));
+    }
+
+    return lines.map((line) => truncateToWidth(line, 40));
   };
 
-  const turnFooterText = (): string | undefined => {
-    if (!lastTurn) return undefined;
-    return [
-      `turn ${lastTurn.index}`,
-      `↑${formatTokens(lastTurn.usage.input)} ↓${formatTokens(lastTurn.usage.output)} R${formatTokens(lastTurn.usage.cacheRead)}`,
-      `cache ${formatPercent(lastTurn.speed.cacheHitPct)}`,
-      `PP ${formatSpeed(lastTurn.speed.ppSpeed)}`,
-      `TG ${formatSpeed(lastTurn.speed.tgSpeed)}`,
-      lastTurn.speed.ttftMs > 0 ? `TTFT ${(lastTurn.speed.ttftMs / 1000).toFixed(2)}s` : undefined,
-    ]
-      .filter(Boolean)
-      .join(" | ");
+  const ensurePanel = (ctx: any) => {
+    if (!config.metrics.enabled || ctx.mode !== "tui" || !ctx.hasUI) return;
+    if (panelComponent) return;
+    lastCtx = ctx;
+    void ctx.ui.custom(
+      (tui: any, theme: any, _kb: any, done: () => void) => {
+        panelTui = tui;
+        panelDone = done;
+        panelTheme = theme;
+        panelComponent = new AnalyticsPanel(theme);
+        panelComponent.setLines(buildPanelLines(ctx, theme));
+        return panelComponent;
+      },
+      {
+        overlay: true,
+        overlayOptions: {
+          anchor: "top-right",
+          width: 44,
+          maxHeight: "80%",
+          margin: { top: 1, right: 1 },
+          nonCapturing: true,
+          visible: (w: number, h: number) => w >= 120 && h >= 24,
+        },
+        onHandle: (handle: any) => {
+          panelHandle = handle;
+        },
+      },
+    );
   };
 
-  const updateFooter = (ctx: any) => {
-    if (!config.metrics.enabled || !ctx.hasUI) return;
-    ctx.ui.setStatus("metrics", footerText(ctx));
-    ctx.ui.setStatus("metrics-turn", turnFooterText());
+  const updatePanel = (ctx: any) => {
+    if (!config.metrics.enabled) return;
+    lastCtx = ctx;
+    if (ctx.mode !== "tui" || !ctx.hasUI) return;
+    ensurePanel(ctx);
+    if (panelComponent && panelTheme) {
+      panelComponent.setLines(buildPanelLines(ctx, panelTheme));
+      panelComponent.invalidate();
+      panelTui?.requestRender?.();
+    }
   };
 
   const reconstruct = (ctx: any) => {
@@ -205,12 +317,30 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
 
   pi.on("session_start", async (_event, ctx) => {
     reconstruct(ctx);
-    updateFooter(ctx);
+    if (ctx.hasUI) {
+      // Clear the old footer status keys from earlier versions.
+      ctx.ui.setStatus("metrics", undefined);
+      ctx.ui.setStatus("metrics-turn", undefined);
+    }
+    updatePanel(ctx);
+  });
+
+  pi.on("session_shutdown", async () => {
+    if (panelDone) {
+      try {
+        panelDone();
+      } catch {}
+    }
+    panelDone = undefined;
+    panelComponent = undefined;
+    panelTui = undefined;
+    panelHandle = undefined;
+    panelTheme = undefined;
   });
 
   pi.on("session_tree", async (_event, ctx) => {
     reconstruct(ctx);
-    updateFooter(ctx);
+    updatePanel(ctx);
   });
 
   pi.on("before_provider_request", async () => {
@@ -259,15 +389,15 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
       timestamp: now,
     };
     resetTurnTracking();
-    updateFooter(ctx);
+    updatePanel(ctx);
   });
 
   pi.on("agent_settled", async (_event, ctx) => {
-    updateFooter(ctx);
+    updatePanel(ctx);
   });
 
   pi.on("session_compact", async (_event, ctx) => {
-    updateFooter(ctx);
+    updatePanel(ctx);
   });
 
   pi.events.on("subagents:usage", (record: any) => {
@@ -287,12 +417,35 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
         totalTokens: usage.contextTokens ?? 0,
       },
     ]);
+    if (lastCtx) updatePanel(lastCtx);
+  });
+
+  pi.events.on("goal:changed", () => {
+    if (lastCtx) updatePanel(lastCtx);
   });
 
   pi.registerCommand("metrics", {
-    description: "Show session/turn usage, cache hit %, PP/TG speeds, images, and subagent usage",
+    description: "Toggle the analytics panel (TUI) or show the metrics report (RPC)",
     handler: async (args, ctx) => {
-      if (args.trim().toLowerCase() === "clear") {
+      const command = args.trim().toLowerCase();
+      if (ctx.mode === "tui" && ctx.hasUI) {
+        ensurePanel(ctx);
+        if (panelHandle) {
+          if (command === "clear") {
+            panelHandle.setHidden(true);
+            ctx.ui.notify("Analytics panel hidden.", "info");
+            return;
+          }
+          const hidden = panelHandle.isHidden();
+          panelHandle.setHidden(!hidden);
+          ctx.ui.notify(hidden ? "Analytics panel shown." : "Analytics panel hidden.", "info");
+        } else {
+          ctx.ui.notify("Analytics panel is not available in this terminal size.", "info");
+        }
+        return;
+      }
+
+      if (command === "clear") {
         if (ctx.hasUI) ctx.ui.setWidget("metrics-report", undefined);
         return;
       }

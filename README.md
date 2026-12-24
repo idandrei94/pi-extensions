@@ -59,10 +59,12 @@ models.
 - **Provider:** only `tirith` (OpenAI-compatible StrixFold). Wire model id is
   rewritten to `ds41-flash`; tool turns sample `temperature 0.6`, `top_k 40`;
   thinking high/off; optional `TIRITH_API_KEY` (unset sends sentinel `N/A`).
-- **Analytics:** footer status keys `metrics` and `metrics-turn`, plus
-  `/metrics` report widget. Shows context usage, session/turn tokens, cache hit
-  %, overall and per-turn PP/TG speeds (from StrixFold `tensorfold` telemetry
-  when present), image count, and subagent usage.
+- **Analytics:** a right-side TUI overlay panel (non-capturing, shown when the
+  terminal is at least 120x24) with verbose session/turn metrics: model,
+  context usage, image count, tokens, cache hit %, overall and per-turn PP/TG
+  speeds, TTFT, wall time, subagent usage, and goal status. `/metrics` toggles
+  the panel; in RPC mode `/metrics` shows the report widget. Footer status keys
+  are no longer used, so Pi's built-in footer stays uncluttered.
 - **Images:** context keeps at most `harness.images.budget` (default 32) images.
   When over budget, oldest images are evicted in steps (default 25% of budget)
   and stay dropped until compaction/tree change. Images are resized to the
@@ -162,6 +164,8 @@ Verified in this workspace:
   compaction with known facts, `/fork-at`, `/rewind`, per-workspace session path.
 - Settings menu RPC test: `/settings` changed `harness.subagents.maxConcurrency`
   from 2 to 3, saved `settings.json`, reloaded, and showed the updated value.
+- Analytics panel: right-side non-capturing overlay in TUI; `/metrics` toggles
+  it; RPC report widget still works.
 - Global Pi: `pi --version` -> `1.11.0`; `pi --list-models` shows both `tirith`
   models; live prompt via global `pi` returned `GLOBAL_PI_OK`.
 - Live StrixFold: basic turns, cacheRead > 0 on second turn, `searsearch`,
