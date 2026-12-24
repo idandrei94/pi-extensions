@@ -1,0 +1,111 @@
+export interface UsageLike {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning?: number;
+  totalTokens?: number;
+}
+
+export interface TelemetryLike {
+  tokensPerSecond?: number;
+  seconds?: number;
+  prefillSeconds?: number;
+  timeToFirstToken?: number;
+}
+
+export interface SpeedInput {
+  usage: UsageLike;
+  telemetry?: TelemetryLike;
+  wallMs?: number;
+  ttftMs?: number;
+}
+
+export interface SpeedResult {
+  cacheHitPct: number;
+  ppSpeed: number;
+  tgSpeed: number;
+  ttftMs: number;
+  decodeMs: number;
+  wallMs: number;
+}
+
+export function cacheHitPercent(cacheRead: number, input: number, cacheWrite = 0): number {
+  const prompt = cacheRead + input + cacheWrite;
+  if (prompt <= 0) return 0;
+  return (cacheRead / prompt) * 100;
+}
+
+function finitePositive(value: number | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function computeSpeeds(input: SpeedInput): SpeedResult {
+  const { usage, telemetry } = input;
+  const wallMs = finitePositive(input.wallMs) ?? 0;
+  const telemetryTtftMs = finitePositive(telemetry?.timeToFirstToken)
+    ? telemetry!.timeToFirstToken! * 1000
+    : undefined;
+  const ttftMs = telemetryTtftMs ?? finitePositive(input.ttftMs) ?? 0;
+
+  const prefillSeconds = finitePositive(telemetry?.prefillSeconds);
+  const ttftSeconds = finitePositive(telemetry?.timeToFirstToken);
+  const totalSeconds = finitePositive(telemetry?.seconds);
+  const telemetryTg = finitePositive(telemetry?.tokensPerSecond);
+
+  let ppSpeed = 0;
+  if (prefillSeconds) ppSpeed = usage.input / prefillSeconds;
+  else if (ttftSeconds) ppSpeed = usage.input / ttftSeconds;
+  else if (ttftMs > 0) ppSpeed = usage.input / (ttftMs / 1000);
+
+  let decodeMs = 0;
+  if (totalSeconds && prefillSeconds) decodeMs = Math.max(1, (totalSeconds - prefillSeconds) * 1000);
+  else if (totalSeconds) decodeMs = Math.max(1, totalSeconds * 1000);
+  else if (wallMs > 0) decodeMs = Math.max(1, wallMs - ttftMs);
+
+  let tgSpeed = 0;
+  if (telemetryTg) tgSpeed = telemetryTg;
+  else if (decodeMs > 0) tgSpeed = usage.output / (decodeMs / 1000);
+
+  return {
+    cacheHitPct: cacheHitPercent(usage.cacheRead, usage.input, usage.cacheWrite),
+    ppSpeed: Number.isFinite(ppSpeed) ? ppSpeed : 0,
+    tgSpeed: Number.isFinite(tgSpeed) ? tgSpeed : 0,
+    ttftMs: ttftMs,
+    decodeMs,
+    wallMs,
+  };
+}
+
+export function aggregateUsage(usages: UsageLike[]): UsageLike & { reasoning: number; turns: number } {
+  const total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, totalTokens: 0, turns: 0 };
+  for (const usage of usages) {
+    total.input += usage.input || 0;
+    total.output += usage.output || 0;
+    total.cacheRead += usage.cacheRead || 0;
+    total.cacheWrite += usage.cacheWrite || 0;
+    total.reasoning += usage.reasoning || 0;
+    total.totalTokens += usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+    total.turns += 1;
+  }
+  return total;
+}
+
+export function formatTokens(count: number): string {
+  if (!Number.isFinite(count)) return "0";
+  if (count < 1000) return Math.round(count).toString();
+  if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
+  if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
+  return `${(count / 1_000_000).toFixed(2)}M`;
+}
+
+export function formatSpeed(tokensPerSecond: number): string {
+  if (!Number.isFinite(tokensPerSecond) || tokensPerSecond <= 0) return "n/a";
+  if (tokensPerSecond >= 1000) return `${(tokensPerSecond / 1000).toFixed(1)}k t/s`;
+  return `${tokensPerSecond.toFixed(1)} t/s`;
+}
+
+export function formatPercent(value: number): string {
+  if (!Number.isFinite(value)) return "0.0%";
+  return `${value.toFixed(1)}%`;
+}

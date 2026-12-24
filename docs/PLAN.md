@@ -1,5 +1,40 @@
 # Plan: Pi-based harness via extensions
 
+## Status: implemented
+
+All phases are implemented in one extension package, `extensions/pi-harness/`,
+with config, agents, skills, installer, and tests in this repo. It is installed
+into `~/.pi/agent` on this machine. See `README.md` for the delivered feature
+map and validation results.
+
+Delivered deviations from the original module split:
+- One extension package (`extensions/pi-harness/index.ts`) with feature modules
+  under `src/` instead of ten separate extension directories. This keeps shared
+  config, image-error state, and event wiring in one load unit.
+- `strixfold-provider` also registers `cache_warming_decision` to stop cache
+  warming for the free StrixFold cache.
+- `compaction` tries `handoff` then `soft`, preserves the active goal objective,
+  and excludes the StrixFold image-limit trigger message from summary and kept
+  context.
+- `image-budget` also performs DeepSeek grid preprocessing and handles the
+  StrixFold image-limit error by triggering overflow compaction (with an
+  `agent_before_settle` fallback when Pi cannot prepare a cut point).
+- `goal` uses a goal tool (`complete`/`blocked`/`pause`/`status`) plus
+  continuation, stall detection, and token budget instead of a separate reviewer
+  LLM call.
+- `fork-rewind` adds `/fork-at` and `/rewind`; per-workspace history is Pi's
+  built-in session directory.
+- `question` is a custom tool with options, free-form answers, and multi-select.
+- `trust-config` is settings (`defaultProjectTrust: "never"`) plus user-level
+  agents/skills; standalone workspace `AGENTS.md`/`CLAUDE.md` still load as
+  context per Pi behavior.
+- A `/settings` harness menu was added after the initial plan: TUI intercepts
+  `/settings` via a custom editor wrapper and opens a searchable menu for all
+  harness parameters plus key Pi settings; RPC uses a select/input fallback.
+  Changes save to `settings.json` and reload.
+- Pi 1.11.0 is installed globally on this machine (`npm install -g
+  @earendil-works/pi-coding-agent@1.11.0`).
+
 ## Goal
 
 Run Pi normally and add the features we need as our own extension collection.

@@ -231,3 +231,91 @@ Facts:
 4. Whether Pi has any built-in web search tool (we found none in the tool
    list; confirm with `pi --help`/tool list).
 5. Exact extension install method (symlink vs copy vs settings paths).
+
+## Implementation findings (Pi 1.11.0, live StrixFold)
+
+Facts verified while implementing and testing `extensions/pi-harness`:
+
+- **Extension loading:** `pi.getSettings()` throws `Extension runtime not
+  initialized. Action methods cannot be called during extension loading.` in
+  the factory. The extension reads `~/.pi/agent/settings.json` directly at load
+  and `/reload` re-reads it. `pi.registerProvider()` is queued during load and
+  works with `pi --list-models`.
+- **Provider config:** `pi.registerProvider("tirith", ...)` with
+  `api: "openai-completions"`, `thinkingFormat: "deepseek"`,
+  `supportsReasoningEffort: true`, `maxTokensField: "max_tokens"`,
+  `requiresReasoningContentOnAssistantMessages: true`,
+  `requiresNonNullAssistantContent: true`, `supportsDeveloperRole: false`,
+  `samplingParams: { temperature: 0.6, top_k: 40 }` works live. Pi sends
+  `thinking: { type: "enabled" }` + `reasoning_effort: "high"` for thinking on
+  and `thinking: { type: "disabled" }` for thinking off. Pi replays
+  `reasoning_content` from thinking blocks on subsequent requests.
+- **Optional API key:** `apiKey: '!printf "%s" "${TIRITH_API_KEY:-N/A}"'`
+  resolves through Git Bash on Windows. When `TIRITH_API_KEY` is set, Pi sends
+  `Authorization: Bearer <key>`; when unset it sends `Bearer N/A`. StrixFold
+  accepts both `Bearer N/A` and no Authorization header (verified with curl).
+- **CA trust:** Node 24 exposes `tls.setDefaultCACertificates()` and
+  `tls.getCACertificates("default")`. Calling `setDefaultCACertificates([...default,
+  mkcertRootCA])` at extension load makes Pi's provider requests and Node HTTPS
+  trust the private CA without `NODE_EXTRA_CA_CERTS`. SearXNG also works via
+  curl `--ssl-no-revoke --cacert` and a Node HTTPS fallback with `ca`.
+- **Pi RPC:** RPC mode has no `ready` frame; `get_state` confirms startup.
+  `get_state` does not expose tools or the system prompt; mock-server payload
+  inspection was used to verify them. `navigateTree` in RPC mode returns only
+  `{ cancelled }` (no `editorText`), so `/rewind` extracts the user text from the
+  entry and calls `ctx.ui.setEditorText()`. Fork via `ctx.fork()` did not emit a
+  `session_start` frame to the RPC client in our test; the `withSession` notify
+  confirmed completion and `get_state` showed the new session id.
+- **Pi compaction:** `prepareCompaction()` returns `undefined` when there is
+  nothing to summarize (e.g. a fresh session whose only message is the poisoned
+  image prompt). Overflow recovery only runs if `isContextOverflow()` matches
+  the assistant error message. The extension appends an overflow hint to the
+  StrixFold image-limit error in `message_end`, compacts, and if Pi cannot
+  prepare a cut point, appends a `compaction` draft in `agent_before_settle`
+  with `continue: true`.
+- **StrixFold image-limit error:** the server returns HTTP 400 with
+  `image input: the request carries N images (its earlier turns' included), more
+  than the 32 this server takes in one request (--vision-max-images)`. Live
+  testing confirmed that after compaction excludes the trigger message, the
+  retry succeeds and the model sees only the checkpoint summary.
+- **Image preprocessing:** Pi's `resizeImage` is exported from
+  `@earendil-works/pi-coding-agent` and uses Photon. With
+  `images.autoResize: false`, the extension resizes at the provider boundary
+  using the DeepSeek V4.1 grid rule (14px patch, 3:1 downsample, 1024-token cap,
+  2 MiB target, JPEG q85) and caches by content hash. A 1600x1600 PNG became
+  1302x1302 PNG in the mock test.
+- **Image eviction:** Pi's `context` hook receives a deep copy of messages.
+  Eviction keys are `<messageKey>#<blockIndex>#<sha256>`; evicted keys stay
+  dropped across requests and clear on `session_compact`/`session_tree`.
+  33 images -> 25 sent; a text-only follow-up still sends 25.
+- **Subagents:** child `pi --mode json -p --no-session` processes load the same
+  extension. Setting `PI_HARNESS_SUBAGENT_DEPTH`/`PI_HARNESS_DISABLE_SUBAGENTS`
+  prevents the child from registering `task`. A shared FIFO semaphore enforces
+  max concurrency; mock testing observed max 2 active children for 3 parallel
+  tasks. `--model tirith/deepseek-v4.1-flash-400k --thinking off` produced
+  `thinking: { type: "disabled" }`, `temperature: 0.6`, `top_k: 40` for
+  `implementer`, with zero reasoning tokens live.
+- **Goal:** `pi.sendMessage({ customType, content, display: false }, { triggerTurn: true })`
+  starts a hidden kickoff/continuation turn. `agent_settled` is the right
+  continuation trigger; a short delay avoids racing user input. Stall detection
+  pauses after `maxStalls` consecutive rounds without tool activity. Goal state
+  persists via `pi.appendEntry("goal-state", { goal })` and is reconstructed from
+  the branch.
+- **Metrics:** StrixFold's final stream chunk carries a `tensorfold` object
+  (`tokens_per_second`, `seconds`, `prefill_seconds`, `time_to_first_token`),
+  visible through `provider_stream_event`. PP speed uses uncached input /
+  prefill seconds; TG speed uses `tokens_per_second` (or output / decode time).
+- **Per-workspace history:** Pi's default session dir is
+  `~/.pi/agent/sessions/--<encoded-cwd>--/`; verified with a persisted RPC
+  session.
+- **Skills:** Pi's skills prompt tells the model to read `SKILL.md` with the
+  `read` tool. The installer adapts OpenCode "Skill tool" references to that
+  flow.
+- **System prompt:** `<agent-dir>/SYSTEM.md` replaces Pi's default preamble,
+  tools/rules, and docs sections. A `before_agent_start` handler adds a
+  `<harness>` section with dynamic question/image/subagent/cache/goal notes.
+  `<agent-dir>/AGENTS.md` is loaded as global context; workspace `AGENTS.md`
+  loads regardless of project trust.
+- **Project trust:** `defaultProjectTrust: "never"` blocked a malicious project
+  `.pi/extensions` command/tool and project `.pi/settings.json` model override
+  in both live and mock tests.

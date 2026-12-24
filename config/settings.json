@@ -1,0 +1,74 @@
+{
+  "defaultProvider": "tirith",
+  "defaultModel": "deepseek-v4.1-flash",
+  "defaultThinkingLevel": "high",
+  "enabledModels": ["tirith/*"],
+  "defaultProjectTrust": "never",
+  "defaultTools": ["read", "bash", "edit", "write", "grep", "find", "ls"],
+  "images": {
+    "autoResize": false,
+    "blockImages": false
+  },
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 131072,
+    "keepRecentTokens": 40000,
+    "modelOverrides": {
+      "tirith/deepseek-v4.1-flash-400k": {
+        "reserveTokens": 65536,
+        "keepRecentTokens": 40000
+      }
+    }
+  },
+  "harness": {
+    "provider": {
+      "id": "tirith",
+      "baseUrl": "https://minastirith.danslab.home.net:12346/v1",
+      "wireModelId": "ds41-flash",
+      "apiKey": "!printf \"%s\" \"${TIRITH_API_KEY:-N/A}\"",
+      "mainModelId": "deepseek-v4.1-flash",
+      "subagentModelId": "deepseek-v4.1-flash-400k",
+      "mainContextWindow": 1046510,
+      "mainMaxTokens": 128000,
+      "subagentContextWindow": 400000,
+      "subagentMaxTokens": 65536,
+      "sampling": {
+        "temperature": 0.6,
+        "top_k": 40
+      }
+    },
+    "subagents": {
+      "maxConcurrency": 2,
+      "maxParallelTasks": 8,
+      "allowProjectAgents": false,
+      "defaultModel": "tirith/deepseek-v4.1-flash-400k",
+      "defaultThinking": "high"
+    },
+    "images": {
+      "budget": 32,
+      "evictionStepPercent": 25,
+      "maxImagesPerPrompt": 10,
+      "targetBytes": 2097152,
+      "jpegQuality": 85,
+      "resizeCacheSize": 128,
+      "maxTokensPerImage": 1024,
+      "minPixels": 295936,
+      "patchSize": 14,
+      "downsample": 3
+    },
+    "goal": {
+      "maxRounds": 50,
+      "maxStalls": 3,
+      "maxObjective": 4000,
+      "continuationDelayMs": 800
+    },
+    "compaction": {
+      "methodOrder": ["handoff", "soft"],
+      "maxSummaryTokens": 16384,
+      "softMaxSummaryTokens": 8192
+    },
+    "metrics": {
+      "enabled": true
+    }
+  }
+}

@@ -82,3 +82,161 @@
 - **Consequences:**
   - No Pi source patch for provider behavior.
   - Must verify Pi's optional API key behavior and DeepSeek V4.1 compat.
+
+## ADR-008: One extension package with feature modules
+
+- **Status:** accepted
+- **Context:** The plan listed ten modules. Shared config, image-error state,
+  and event ordering are easier to keep consistent in one load unit.
+- **Decision:** deliver one Pi extension package, `extensions/pi-harness/`, with
+  `index.ts` wiring feature modules under `src/`.
+- **Consequences:**
+  - One directory to install and reload.
+  - Modules still map one-to-one to the planned features and are tested
+    individually where pure logic exists.
+
+## ADR-009: Trust the private CA in-process
+
+- **Status:** accepted
+- **Context:** Pi's provider requests and Node fetch fail TLS unless the mkcert
+  root CA is trusted. Node 24 exposes `tls.setDefaultCACertificates()`.
+- **Decision:** the extension loads the CA (from env or `~/bin/mkcert-rootCA.pem`)
+  and adds it to Node's default CA store at load. SearXNG also passes the CA
+  explicitly to curl and Node HTTPS.
+- **Consequences:**
+  - Pi works without requiring `NODE_EXTRA_CA_CERTS` on Node 24.
+  - Older Node versions still need `NODE_EXTRA_CA_CERTS`.
+  - The CA path is configurable via env.
+
+## ADR-010: Image budget eviction plus image-error compaction
+
+- **Status:** accepted
+- **Context:** StrixFold rejects requests with more than 32 images across all
+  messages, and any later request that includes the error-triggering message is
+  rejected again.
+- **Decision:** proactively evict oldest images in steps (25% of budget) with
+  eviction memory until compaction/tree change. If StrixFold still returns the
+  image-limit error, append an overflow hint in `message_end` so Pi runs overflow
+  compaction; the compaction hook excludes the trigger message from summary and
+  kept context. An `agent_before_settle` fallback appends a compaction draft when
+  Pi cannot prepare a cut point.
+- **Consequences:**
+  - Normal sessions stay under the limit without server errors.
+  - Image errors recover automatically and do not poison later requests.
+  - Evicted images stay dropped until the prefix epoch moves, preserving cache.
+
+## ADR-011: Handoff/soft custom compaction
+
+- **Status:** accepted
+- **Context:** Pi's default compaction is a single prompt. oh-my-pi and
+  deepseek-harness use structured handoff/soft summaries with fact preservation.
+- **Decision:** implement `session_before_compact` with a handoff prompt then a
+  soft fallback, split-turn handling, file-operation tags, goal objective
+  preservation, and budget-aware conversation fitting.
+- **Consequences:**
+  - Compaction preserves exact paths, errors, facts, and active goal objective.
+  - If both methods fail, Pi's default compaction is used as fallback.
+
+## ADR-012: Goal tool plus continuation loop
+
+- **Status:** accepted
+- **Context:** OpenCode `/goal` uses a reviewer LLM call per round. The plan
+  called for a goal tool/command and stall detection.
+- **Decision:** implement `/goal` commands, a `goal` tool for
+  complete/blocked/pause/status, hidden kickoff/continuation messages on
+  `agent_settled`, stall detection based on tool activity, token budget, and
+  footer status.
+- **Consequences:**
+  - No extra reviewer LLM call per round.
+  - The model must call the goal tool with evidence to complete a goal.
+  - Goal state persists in session entries and survives resume/fork.
+
+## ADR-013: Read global settings directly at extension load
+
+- **Status:** accepted
+- **Context:** `pi.getSettings()` is not available during extension loading.
+- **Decision:** read `<agent-dir>/settings.json` directly in the extension
+  factory; `/reload` re-reads it. Custom harness config lives under `harness`.
+- **Consequences:**
+  - Provider registration can use configured values at load.
+  - Project settings are not read for harness config (project trust is never).
+
+## ADR-014: Light system prompt plus a small harness section
+
+- **Status:** accepted
+- **Context:** The user wants a light, unopinionated system prompt and a global
+  `AGENTS.md` like OpenCode.
+- **Decision:** ship `config/SYSTEM.md` as a short preamble; add a dynamic
+  `<harness>` section via `before_agent_start` with question, search, subagent,
+  image, cache, and goal notes. Global instructions live in
+  `~/.pi/agent/AGENTS.md`; the installer copies `~/.config/opencode/AGENTS.md`
+  when present.
+- **Consequences:**
+  - Pi's default docs/tools/rules preamble is replaced.
+  - The harness section is stable within a session, preserving prompt cache.
+
+## ADR-015: Fork/rewind commands and built-in per-workspace history
+
+- **Status:** accepted
+- **Context:** Pi has `/fork` for user messages and `/tree`; sessions are stored
+  per working directory by default.
+- **Decision:** add `/fork-at` (any user message or assistant turn; before/at for
+  user messages) and `/rewind` (tree navigation with editor text restored). Keep
+  Pi's default per-workspace session directory.
+- **Consequences:**
+  - Forking from assistant turns is available.
+  - No custom session storage layer is needed.
+
+## ADR-016: In-extension subagent semaphore and depth guard
+
+- **Status:** accepted
+- **Context:** Pi's subagent example spawns child `pi` processes with no shared
+  queue across tool calls.
+- **Decision:** use a shared FIFO `Semaphore` in the extension (default max 2),
+  spawn child `pi --mode json -p --no-session` processes with agent model/tools/
+  thinking, and set `PI_HARNESS_SUBAGENT_DEPTH`/`PI_HARNESS_DISABLE_SUBAGENTS` so
+  children do not register `task`.
+- **Consequences:**
+  - Parallel tasks and separate `task` calls share the same concurrency limit.
+  - Recursion depth is 1.
+  - Child usage is recorded via `pi.appendUsage` and aggregated in metrics.
+
+## ADR-017: Repo installs the bundle, not Pi itself
+
+- **Status:** accepted
+- **Context:** The repo must not silently install new system software.
+- **Decision:** the repo contains the extension bundle, config, agents, skills,
+  installer, and tests. The installer writes to `~/.pi/agent`; Pi itself is
+  installed separately by the user.
+- **Consequences:**
+  - The repo stays portable and does not manage Pi versions.
+  - Tests use a throwaway Pi runtime path or `PI_CLI`.
+
+## ADR-018: `/settings` harness menu via editor interception
+
+- **Status:** accepted
+- **Context:** Pi's built-in `/settings` is hardcoded in the TUI and cannot be
+  extended without patching Pi. The user wants a `/settings` menu for all
+  harness parameters.
+- **Decision:** in TUI mode the extension installs a `CustomEditor` subclass
+  that intercepts `/settings` before Pi's built-in handler and opens a
+  searchable harness settings menu. The menu covers provider, subagents,
+  images, goal, compaction, metrics, and key Pi settings, and includes an item
+  to open Pi's built-in settings menu. In RPC mode `/settings` and
+  `/harness-settings` use a select/input fallback. Changes write to
+  `~/.pi/agent/settings.json` and reload the extension.
+- **Consequences:**
+  - No Pi source patch is needed.
+  - Pi's built-in settings remain reachable from the menu.
+  - `/settings` in TUI opens the harness menu; `/harness-settings` is an alias.
+
+## ADR-019: Pi installed globally on this machine
+
+- **Status:** accepted
+- **Context:** The user explicitly asked to install Pi globally.
+- **Decision:** install `@earendil-works/pi-coding-agent@1.11.0` globally with
+  npm; the repo installer still only manages the harness bundle in
+  `~/.pi/agent`.
+- **Consequences:**
+  - `pi` is available on PATH (`C:\Program Files\nodejs\pi.cmd`).
+  - The repo remains portable; global Pi version is managed by npm.

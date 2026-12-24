@@ -1,0 +1,93 @@
+export interface SearxngResult {
+  title?: string;
+  url?: string;
+  content?: string;
+  publishedDate?: string | null;
+  engine?: string;
+  score?: number;
+}
+
+export interface SearxngResponse {
+  query?: string;
+  number_of_results?: number;
+  results?: SearxngResult[];
+  answers?: string[];
+  corrections?: string[];
+  infoboxes?: { title?: string; content?: string }[];
+}
+
+export interface SearsearchArgs {
+  query: string;
+  categories?: string;
+  language?: string;
+  time_range?: string;
+  pages?: number;
+  max_results?: number;
+}
+
+export const DEFAULT_SEARXNG_URL = "https://searxng.danslab.home.net";
+
+export function resolveSearxngBaseUrl(env: Record<string, string | undefined> = process.env): string {
+  return env.SEARXNG_URL?.trim() || DEFAULT_SEARXNG_URL;
+}
+
+export function buildSearchUrl(baseUrl: string, args: SearsearchArgs, page: number): string {
+  const url = new URL("/search", baseUrl);
+  url.searchParams.set("q", args.query);
+  url.searchParams.set("format", "json");
+  url.searchParams.set("pageno", String(page));
+  if (args.categories) url.searchParams.set("categories", args.categories);
+  if (args.language) url.searchParams.set("language", args.language);
+  if (args.time_range) url.searchParams.set("time_range", args.time_range);
+  return url.toString();
+}
+
+export function formatSearxngResults(
+  query: string,
+  pages: SearxngResponse[],
+  maxResults: number,
+): string {
+  const header: string[] = [];
+  const results: SearxngResult[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    const data = pages[i];
+    if (i === 0) {
+      if (data.answers?.length) header.push(`Answers: ${data.answers.join(" | ")}`);
+      if (data.corrections?.length) header.push(`Corrections: ${data.corrections.join(" | ")}`);
+      for (const box of data.infoboxes ?? []) {
+        if (box.title && box.content) header.push(`Info [${box.title}]: ${box.content}`);
+      }
+    }
+    if (data.results?.length) results.push(...data.results);
+  }
+
+  const seen = new Set<string>();
+  const lines: string[] = [`SearXNG results for: ${query}`, ...header, ""];
+  for (const r of results) {
+    if (lines.filter((line) => line.startsWith("   URL: ")).length >= maxResults) break;
+    if (!r.url || seen.has(r.url)) continue;
+    seen.add(r.url);
+    lines.push(`${seen.size}. ${r.title ?? "(untitled)"}`);
+    lines.push(`   URL: ${r.url}`);
+    if (r.content) lines.push(`   ${r.content.replace(/\s+/g, " ").trim()}`);
+    const meta = [r.engine, r.publishedDate].filter(Boolean).join(", ");
+    if (meta) lines.push(`   (${meta})`);
+    lines.push("");
+  }
+
+  return lines.join("\n").trim() || "No results found.";
+}
+
+export function resolveCaPath(
+  env: Record<string, string | undefined> = process.env,
+  homeDir: string = process.env.USERPROFILE || process.env.HOME || "",
+): string | undefined {
+  const candidates = [
+    env.NODE_EXTRA_CA_CERTS,
+    env.CURL_CA_BUNDLE,
+    env.SSL_CERT_FILE,
+    homeDir ? `${homeDir}/bin/mkcert-rootCA.pem` : undefined,
+    homeDir ? `${homeDir}/.pi/agent/certs/mkcert-rootCA.pem` : undefined,
+  ].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+  return candidates[0];
+}

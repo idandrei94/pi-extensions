@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { isStrixfoldCatalogModel, rewriteStrixfoldPayload } from "../extensions/pi-harness/src/payload.ts";
+
+test("rewrites local model id to wire id and enforces sampling", () => {
+  const payload = {
+    model: "deepseek-v4.1-flash",
+    messages: [{ role: "user", content: "hi" }],
+    temperature: 1,
+    top_k: 10,
+    tool_choice: "none",
+  };
+  const next = rewriteStrixfoldPayload(payload);
+  assert.equal(next.model, "ds41-flash");
+  assert.equal(next.temperature, 0.6);
+  assert.equal(next.top_k, 40);
+  assert.equal("tool_choice" in next, false);
+  assert.deepEqual(next.messages, payload.messages);
+});
+
+test("leaves non-object payloads untouched", () => {
+  assert.equal(rewriteStrixfoldPayload(null), null);
+  assert.equal(rewriteStrixfoldPayload("x"), "x");
+  assert.deepEqual(rewriteStrixfoldPayload([1, 2]), [1, 2]);
+});
+
+test("catalog model ids are recognized", () => {
+  assert.equal(isStrixfoldCatalogModel("deepseek-v4.1-flash"), true);
+  assert.equal(isStrixfoldCatalogModel("deepseek-v4.1-flash-400k"), true);
+  assert.equal(isStrixfoldCatalogModel("ds41-flash"), false);
+});

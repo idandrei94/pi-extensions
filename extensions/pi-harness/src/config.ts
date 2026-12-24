@@ -1,0 +1,176 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+export interface HarnessConfig {
+  provider: {
+    id: string;
+    baseUrl: string;
+    wireModelId: string;
+    apiKey: string;
+    mainModelId: string;
+    subagentModelId: string;
+    mainContextWindow: number;
+    mainMaxTokens: number;
+    subagentContextWindow: number;
+    subagentMaxTokens: number;
+    sampling: { temperature: number; top_k: number };
+  };
+  subagents: {
+    maxConcurrency: number;
+    maxParallelTasks: number;
+    allowProjectAgents: boolean;
+    defaultModel: string;
+    defaultThinking: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+  };
+  images: {
+    budget: number;
+    evictionStepPercent: number;
+    maxImagesPerPrompt: number;
+    targetBytes: number;
+    jpegQuality: number;
+    resizeCacheSize: number;
+    maxTokensPerImage: number;
+    minPixels: number;
+    patchSize: number;
+    downsample: number;
+  };
+  goal: {
+    maxRounds: number;
+    maxStalls: number;
+    maxObjective: number;
+    continuationDelayMs: number;
+  };
+  compaction: {
+    methodOrder: string[];
+    maxSummaryTokens: number;
+    softMaxSummaryTokens: number;
+  };
+  metrics: {
+    enabled: boolean;
+  };
+}
+
+export const DEFAULT_CONFIG: HarnessConfig = {
+  provider: {
+    id: "tirith",
+    baseUrl: "https://minastirith.danslab.home.net:12346/v1",
+    wireModelId: "ds41-flash",
+    apiKey: '!printf "%s" "${TIRITH_API_KEY:-N/A}"',
+    mainModelId: "deepseek-v4.1-flash",
+    subagentModelId: "deepseek-v4.1-flash-400k",
+    mainContextWindow: 1046510,
+    mainMaxTokens: 128000,
+    subagentContextWindow: 400000,
+    subagentMaxTokens: 65536,
+    sampling: { temperature: 0.6, top_k: 40 },
+  },
+  subagents: {
+    maxConcurrency: 2,
+    maxParallelTasks: 8,
+    allowProjectAgents: false,
+    defaultModel: "tirith/deepseek-v4.1-flash-400k",
+    defaultThinking: "high",
+  },
+  images: {
+    budget: 32,
+    evictionStepPercent: 25,
+    maxImagesPerPrompt: 10,
+    targetBytes: 2 * 1024 * 1024,
+    jpegQuality: 85,
+    resizeCacheSize: 128,
+    maxTokensPerImage: 1024,
+    minPixels: 544 * 544,
+    patchSize: 14,
+    downsample: 3,
+  },
+  goal: {
+    maxRounds: 50,
+    maxStalls: 3,
+    maxObjective: 4000,
+    continuationDelayMs: 800,
+  },
+  compaction: {
+    methodOrder: ["handoff", "soft"],
+    maxSummaryTokens: 16384,
+    softMaxSummaryTokens: 8192,
+  },
+  metrics: {
+    enabled: true,
+  },
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function deepMerge<T>(base: T, override: unknown): T {
+  if (!isPlainObject(base) || !isPlainObject(override)) {
+    return (override === undefined ? base : override) as T;
+  }
+  const result: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    if (value === undefined) continue;
+    const current = result[key];
+    if (isPlainObject(current) && isPlainObject(value)) {
+      result[key] = deepMerge(current, value);
+    } else {
+      result[key] = value;
+    }
+  }
+  return result as T;
+}
+
+function positiveInt(value: unknown, fallback: number): number {
+  const parsed = typeof value === "string" ? Number(value) : value;
+  return typeof parsed === "number" && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+function readGlobalSettings(): Record<string, unknown> {
+  try {
+    const settingsPath = path.join(getAgentDir(), "settings.json");
+    if (!fs.existsSync(settingsPath)) return {};
+    const parsed = JSON.parse(fs.readFileSync(settingsPath, "utf8").replace(/^\uFEFF/, ""));
+    return isPlainObject(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadConfig(_pi: ExtensionAPI): HarnessConfig {
+  // pi.getSettings() is not available during extension loading, so read the
+  // global settings file directly. /reload re-reads it.
+  const settings = readGlobalSettings();
+  const custom = isPlainObject(settings.harness) ? settings.harness : {};
+  const config = deepMerge(DEFAULT_CONFIG, custom);
+
+  const env = process.env;
+  if (env.PI_HARNESS_PROVIDER_BASE_URL) config.provider.baseUrl = env.PI_HARNESS_PROVIDER_BASE_URL;
+  if (env.PI_HARNESS_WIRE_MODEL_ID) config.provider.wireModelId = env.PI_HARNESS_WIRE_MODEL_ID;
+  if (env.PI_HARNESS_API_KEY) config.provider.apiKey = env.PI_HARNESS_API_KEY;
+  if (env.PI_HARNESS_SUBAGENTS_MAX_CONCURRENCY) {
+    config.subagents.maxConcurrency = positiveInt(env.PI_HARNESS_SUBAGENTS_MAX_CONCURRENCY, config.subagents.maxConcurrency);
+  }
+  if (env.PI_HARNESS_IMAGE_BUDGET) {
+    config.images.budget = positiveInt(env.PI_HARNESS_IMAGE_BUDGET, config.images.budget);
+  }
+  if (env.PI_HARNESS_IMAGE_EVICTION_STEP) {
+    config.images.evictionStepPercent = positiveInt(
+      env.PI_HARNESS_IMAGE_EVICTION_STEP,
+      config.images.evictionStepPercent,
+    );
+  }
+  if (env.PI_HARNESS_MAX_IMAGES_PER_PROMPT) {
+    config.images.maxImagesPerPrompt = positiveInt(
+      env.PI_HARNESS_MAX_IMAGES_PER_PROMPT,
+      config.images.maxImagesPerPrompt,
+    );
+  }
+  if (env.PI_HARNESS_GOAL_MAX_ROUNDS) {
+    config.goal.maxRounds = positiveInt(env.PI_HARNESS_GOAL_MAX_ROUNDS, config.goal.maxRounds);
+  }
+  if (env.PI_HARNESS_GOAL_MAX_STALLS) {
+    config.goal.maxStalls = positiveInt(env.PI_HARNESS_GOAL_MAX_STALLS, config.goal.maxStalls);
+  }
+  return config;
+}

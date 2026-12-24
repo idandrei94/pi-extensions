@@ -7,46 +7,181 @@ need as our own extensions.
 
 ## Status
 
-Planning only. No extensions are implemented yet.
+Implemented and installed into `~/.pi/agent` on this machine. Pi 1.11.0 is
+installed globally (`npm install -g @earendil-works/pi-coding-agent@1.11.0`);
+`pi --version` reports `1.11.0` and `pi --list-models` shows the `tirith`
+models.
 
-## Decisions already made
+## What is in the bundle
 
-- **Extension-only.** Do not change Pi source code. Install Pi normally and
-  maintain our own extensions/config/skills.
-- **Project trust: `never` by default.** Project `.pi` resources do not load
-  unless explicitly trusted with `/trust` or `--approve`.
-- **First milestone:** StrixFold provider + `searsearch`.
-- **Repo:** `D:\projects\ai\omp\pi-extensions`.
+| Path | What it is |
+| --- | --- |
+| `extensions/pi-harness/` | One Pi extension package with feature modules. |
+| `extensions/pi-harness/src/provider.ts` | `tirith` provider, wire model id `ds41-flash`, sampling, thinking, optional API key. |
+| `extensions/pi-harness/src/searsearch.ts` | `searsearch` tool backed by self-hosted SearXNG; curl first, Node HTTPS fallback with our CA. |
+| `extensions/pi-harness/src/subagents.ts` | `task` tool, semaphore queue (default max 2), single/parallel/chain, user-level agents only. |
+| `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, budget, footer status. |
+| `extensions/pi-harness/src/metrics.ts` | Session/turn tokens, cache hit %, PP/TG speeds, context usage, image count, subagent usage, `/metrics`. |
+| `extensions/pi-harness/src/images.ts` | Image count budget (default 32), cache-aware stepped eviction, DeepSeek grid preprocessing, image-error compaction. |
+| `extensions/pi-harness/src/compaction.ts` | Handoff/soft compaction with goal objective preservation and image-error trigger exclusion. |
+| `extensions/pi-harness/src/fork.ts` | `/fork-at` from any user/assistant entry and `/rewind`. |
+| `extensions/pi-harness/src/question.ts` | `question` clarification tool with options and free-form answers. |
+| `extensions/pi-harness/src/prompt.ts` | Adds a small dynamic `<harness>` section to the system prompt. |
+| `extensions/pi-harness/src/settings-menu.ts` | `/settings` menu for all harness parameters and key Pi settings; saves to `settings.json` and reloads. |
+| `config/settings.json` | Default settings: StrixFold provider/model, trust `never`, compaction, custom `harness` config. |
+| `config/SYSTEM.md` | Light, unopinionated system prompt replacing Pi's default preamble. |
+| `config/AGENTS.md` | Fallback global instructions; install copies `~/.config/opencode/AGENTS.md` when present. |
+| `agents/` | User-level agents: `task`, `explore`, `general`, `reviewer`, `implementer`. |
+| `skills/` | Flattened workspace skills plus `skills/strixfold/`; install copies them to `~/.pi/agent/skills/` and can also sync from `D:\projects\ai\omp\.opencode\skills`. |
+| `scripts/install.mjs` | Installs the bundle into `~/.pi/agent` (or `--agent-dir`). |
+| `scripts/pi-harness.ps1` | Optional Windows launcher that exports the private CA env vars. |
+| `tests/` | Unit tests, mock OpenAI server tests, and live StrixFold tests. |
 
-## Repo layout
+## Feature map
 
-```text
-pi-extensions/
-  README.md
-  AGENTS.md
-  docs/
-    PLAN.md          module plan, phases, testing, risks
-    FINDINGS.md      facts from Pi/StrixFold/previous work
-    DECISIONS.md     decisions and consequences
-    GOAL_PROMPT.md   detailed /goal prompt template
-  .gitignore
+- **Web search:** `searsearch` tool only. Uses `SEARXNG_URL` or
+  `https://searxng.danslab.home.net`. The extension trusts the private CA
+  in-process via Node 24 `tls.setDefaultCACertificates()` and also passes the CA
+  to curl/Node HTTPS explicitly.
+- **Subagents:** `task` tool with single/parallel/chain modes. A shared FIFO
+  semaphore enforces `harness.subagents.maxConcurrency` (default 2); extras
+  queue. Agents load from `~/.pi/agent/agents` only by default; project agents
+  require `harness.subagents.allowProjectAgents` and project trust. Subagent
+  children run on `deepseek-v4.1-flash-400k` with thinking high; `implementer`
+  runs thinking off. Recursion depth is 1 (child does not register `task`).
+- **Prompt caching:** stable system prompt/tools/thinking, no `tool_choice`,
+  exact-prefix-friendly image eviction memory, cache-aware DeepSeek image
+  preprocessing, and compaction that keeps recent tokens and preserves facts.
+- **Compaction:** `session_before_compact` handler tries `handoff` then `soft`.
+  It preserves goal objective, file lists, exact facts/paths/errors, and handles
+  split turns. If StrixFold rejects an image limit error, the error-triggering
+  message is excluded from compaction and from the retried context.
+- **Provider:** only `tirith` (OpenAI-compatible StrixFold). Wire model id is
+  rewritten to `ds41-flash`; tool turns sample `temperature 0.6`, `top_k 40`;
+  thinking high/off; optional `TIRITH_API_KEY` (unset sends sentinel `N/A`).
+- **Analytics:** footer status keys `metrics` and `metrics-turn`, plus
+  `/metrics` report widget. Shows context usage, session/turn tokens, cache hit
+  %, overall and per-turn PP/TG speeds (from StrixFold `tensorfold` telemetry
+  when present), image count, and subagent usage.
+- **Images:** context keeps at most `harness.images.budget` (default 32) images.
+  When over budget, oldest images are evicted in steps (default 25% of budget)
+  and stay dropped until compaction/tree change. Images are resized to the
+  DeepSeek V4.1 grid (14px patch, 3:1 downsample, 1024-token cap, 2 MiB target,
+  JPEG q85) with a content-hash LRU cache. The system prompt tells the model not
+  to load more than 10 images at once.
+- **Goal:** `/goal <objective>`, `/goal`, `pause`, `resume`, `clear`, `budget N`,
+  `complete`; `goal` tool for complete/blocked/status; continuation on
+  `agent_settled`; stall detection; token budget; footer status; persisted via
+  `goal-state` custom entries.
+- **Fork/rewind:** `/fork-at` lists user messages and assistant turns and forks
+  before/at the selected point; `/rewind` navigates the tree and restores user
+  text to the editor.
+- **Per-workspace history:** Pi stores sessions under
+  `~/.pi/agent/sessions/<encoded-cwd>/` by default. No override is needed.
+- **Question tool:** `question` with `questions[]`, options, free-form answers,
+  and multi-select; system prompt strongly encourages using it for clarifications.
+- **Settings menu:** `/settings` opens the harness settings menu. In TUI mode a
+  custom editor wrapper intercepts `/settings` before Pi's built-in handler and
+  opens a searchable menu covering provider, subagents, images, goal,
+  compaction, metrics, and key Pi settings. It includes an item to open Pi's
+  built-in settings menu. In RPC mode `/settings` (and `/harness-settings`)
+  provides a select/input menu fallback. Changes are written to
+  `~/.pi/agent/settings.json` and the extension reloads automatically.
+- **System prompt:** light `SYSTEM.md` plus a small dynamic `<harness>` section.
+  Global instructions live in `~/.pi/agent/AGENTS.md` (install copies
+  `~/.config/opencode/AGENTS.md` when present).
+- **Project trust:** `defaultProjectTrust: "never"`. Project `.pi` settings,
+  extensions, skills, prompts, themes, and system prompt files do not load by
+  default. Standalone `AGENTS.md`/`CLAUDE.md` still load as context (Pi behavior).
+
+## Install
+
+```powershell
+node scripts/install.mjs
+# or into another agent dir:
+node scripts/install.mjs --agent-dir C:\path\to\agent
 ```
 
-## What we are building
+The installer:
+- copies `extensions/pi-harness` to `<agent-dir>/extensions/pi-harness`;
+- copies `agents/*.md` to `<agent-dir>/agents`;
+- installs the repo `skills/` bundle into `<agent-dir>/skills/<name>/` and
+  optionally syncs the workspace `.opencode/skills` (default
+  `D:\projects\ai\omp\.opencode\skills`, or `--skills-source`), adapting
+  OpenCode "Skill tool" references to Pi's read-the-SKILL.md flow;
+- merges `config/settings.json` into `<agent-dir>/settings.json` (backs up an
+  existing file to `settings.json.bak`);
+- installs `SYSTEM.md` and `AGENTS.md` if missing (use `--force` to replace).
 
-| Module | Purpose |
-| --- | --- |
-| `strixfold-provider` | StrixFold provider config, wire model id `ds41-flash`, optional API key, DeepSeek compat, image preprocessing. |
-| `searsearch` | SearXNG custom tool; curl first on Windows, fetch fallback. |
-| `subagents` | `task` tool, agent definitions, max 2 parallel queue, `implementer` thinking off/blocking. |
-| `goal` | Long-running goal loop: `/goal`, continuation, budget, stall detection, footer status. |
-| `metrics` | Session tokens, cache hit %, subagents, context usage in footer/status. |
-| `image-budget` | Image count tracking, configurable limit, cache-aware eviction. |
-| `compaction` | High-quality handoff/soft compaction via Pi's compaction hook. |
-| `fork-rewind` | Quick fork/rewind from user messages and agent turns using Pi's fork/tree APIs. |
-| `skills` | Migrate the workspace `.opencode` skills into Pi user-level skills. |
-| `trust-config` | `defaultProjectTrust: "never"` and user-level-only agents/skills. |
+## Configuration
 
-## Next step
+Custom harness settings live under `harness` in `settings.json`:
 
-Read [`docs/PLAN.md`](docs/PLAN.md) and start Phase 0: provider + searsearch.
+```json
+{
+  "harness": {
+    "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false },
+    "images": { "budget": 32, "evictionStepPercent": 25, "maxImagesPerPrompt": 10 },
+    "goal": { "maxRounds": 50, "maxStalls": 3, "maxObjective": 4000 },
+    "compaction": { "methodOrder": ["handoff", "soft"], "maxSummaryTokens": 16384 },
+    "provider": { "baseUrl": "...", "wireModelId": "ds41-flash" }
+  }
+}
+```
+
+Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
+`PI_HARNESS_WIRE_MODEL_ID`, `PI_HARNESS_API_KEY`,
+`PI_HARNESS_SUBAGENTS_MAX_CONCURRENCY`, `PI_HARNESS_IMAGE_BUDGET`,
+`PI_HARNESS_IMAGE_EVICTION_STEP`, `PI_HARNESS_MAX_IMAGES_PER_PROMPT`,
+`PI_HARNESS_GOAL_MAX_ROUNDS`, `PI_HARNESS_GOAL_MAX_STALLS`, `SEARXNG_URL`,
+`TIRITH_API_KEY`.
+
+## Validation
+
+Run from this repo:
+
+```powershell
+npm test                 # unit tests (29 tests)
+npm run test:mock        # mock OpenAI server scenarios
+node tests/settings-menu.mjs  # /settings menu persistence + reload (RPC fallback)
+npm run test:live        # live StrixFold scenarios (requires Pi CLI + StrixFold)
+```
+
+The mock tests need a base agent dir installed at
+`%TEMP%\opencode\pi-harness-agent` (or `PI_HARNESS_TEST_AGENT_DIR`). The live
+tests use `PI_CLI` or the throwaway Pi runtime path
+`%TEMP%\opencode\pi-runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`.
+
+Verified in this workspace:
+- Unit tests: 29/29 pass.
+- Mock core scenarios: provider payload/model/sampling/thinking, optional API
+  key, question tool, image eviction (33 -> 25, stays 25), DeepSeek grid resize
+  (1600x1600 -> 1302x1302), image-error compaction and fallback, subagent queue
+  max 2, implementer thinking off.
+- Mock advanced scenarios: goal continuation/completion/stall, handoff
+  compaction with known facts, `/fork-at`, `/rewind`, per-workspace session path.
+- Settings menu RPC test: `/settings` changed `harness.subagents.maxConcurrency`
+  from 2 to 3, saved `settings.json`, reloaded, and showed the updated value.
+- Global Pi: `pi --version` -> `1.11.0`; `pi --list-models` shows both `tirith`
+  models; live prompt via global `pi` returned `GLOBAL_PI_OK`.
+- Live StrixFold: basic turns, cacheRead > 0 on second turn, `searsearch`,
+  `task`/explore, image color turn, `/goal` completion, `/metrics` report,
+  live image-error recovery excluding the trigger message, live implementer
+  thinking off, live compaction preserving facts and goal objective.
+
+## Known limitations / assumptions
+
+- Pi 1.11.0 is installed globally on this machine. The repo installer still
+  only installs the harness bundle into `~/.pi/agent`.
+- Pi's compaction threshold is configured via `reserveTokens` (131072 for 1M,
+  65536 for 400k) and `keepRecentTokens` (40000), not a percentage.
+- DSML healing is not implemented as a Pi extension; live tool calls worked
+  without it. If raw DSML tool markup appears, a healing layer would be needed.
+- Pi's `navigateTree` RPC wrapper returns only `{ cancelled }`; `/rewind`
+  extracts the user text from the entry and calls `setEditorText` itself.
+- Standalone workspace `AGENTS.md`/`CLAUDE.md` load as context regardless of
+  project trust (Pi behavior). Project `.pi` extensions/settings are blocked by
+  `defaultProjectTrust: "never"`.
+- The private CA is trusted in-process only when Node 24's
+  `tls.setDefaultCACertificates()` is available; older Node versions need
+  `NODE_EXTRA_CA_CERTS`.

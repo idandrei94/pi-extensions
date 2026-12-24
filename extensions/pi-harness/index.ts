@@ -1,0 +1,33 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { trustPrivateCa } from "./src/ca.ts";
+import { registerCompaction } from "./src/compaction.ts";
+import { loadConfig } from "./src/config.ts";
+import { registerFork } from "./src/fork.ts";
+import { registerGoal } from "./src/goal.ts";
+import { registerImages } from "./src/images.ts";
+import { registerMetrics } from "./src/metrics.ts";
+import { registerPrompt } from "./src/prompt.ts";
+import { registerProvider } from "./src/provider.ts";
+import { registerQuestion } from "./src/question.ts";
+import { registerSearsearch } from "./src/searsearch.ts";
+import { registerSettingsMenu } from "./src/settings-menu.ts";
+import { registerSubagents } from "./src/subagents.ts";
+
+export default function piHarness(pi: ExtensionAPI) {
+  // Make StrixFold and SearXNG reachable without requiring NODE_EXTRA_CA_CERTS at launch.
+  trustPrivateCa();
+
+  const config = loadConfig(pi);
+
+  registerProvider(pi, config);
+  registerPrompt(pi, config);
+  registerSearsearch(pi);
+  registerQuestion(pi);
+  registerSubagents(pi, config);
+  registerGoal(pi, config);
+  registerMetrics(pi, config);
+  registerImages(pi, config);
+  registerCompaction(pi, config);
+  registerFork(pi);
+  registerSettingsMenu(pi, config);
+}
