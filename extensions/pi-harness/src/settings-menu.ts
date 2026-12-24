@@ -17,6 +17,7 @@ import {
   type SettingItem,
 } from "@earendil-works/pi-tui";
 import { DEFAULT_CONFIG, type HarnessConfig } from "./config.ts";
+import { addHistoryEntry, extractHistoryFromSession, loadHistory, saveHistory, setHistoryAgentDir } from "./prompt-history.ts";
 import { wrapSubmit } from "./submit-intercept.ts";
 
 type SettingKind = "string" | "number" | "boolean" | "enum" | "list";
@@ -292,16 +293,6 @@ const SETTING_DEFS: SettingDef[] = [
 
   // Goal
   {
-    id: "harness.goal.maxRounds",
-    category: "Goal",
-    label: "Max rounds",
-    description: "Backstop for goal continuations",
-    kind: "number",
-    integer: true,
-    min: 1,
-    defaultValue: DEFAULT_CONFIG.goal.maxRounds,
-  },
-  {
     id: "harness.goal.maxStalls",
     category: "Goal",
     label: "Max stalls",
@@ -478,7 +469,8 @@ function formatValue(value: any, def: SettingDef): string {
     return String(value ?? "");
   }
   if (def.kind === "boolean") return value ? "true" : "false";
-  return String(value ?? "");
+  if (value === null || value === undefined) return "";
+  return String(value);
 }
 
 function parseValue(def: SettingDef, raw: string): any {
@@ -686,20 +678,56 @@ class HarnessSettingsComponent extends Container {
     if (!def) return;
     const error = validateValue(def, newValue);
     if (error) return;
-    setPath(this.settings, def.id, parseValue(def, newValue));
+    const parsed = parseValue(def, newValue);
+    setPath(this.settings, def.id, parsed);
     writeSettingsFile(this.settings);
     this.changed = true;
   }
 }
 
+const BUILTIN_SLASH_COMMANDS = new Set([
+  "settings",
+  "model",
+  "tree",
+  "thinking",
+  "scoped-models",
+  "export",
+  "import",
+  "share",
+  "bug",
+  "copy",
+  "name",
+  "session",
+  "changelog",
+  "hotkeys",
+  "fork",
+  "clone",
+  "trust",
+  "login",
+  "logout",
+  "new",
+  "compact",
+  "resume",
+  "reload",
+  "quit",
+]);
+
 class HarnessEditor extends CustomEditor {
   private submitImpl?: (text: string) => void;
-  private builtInSubmit?: (text: string) => void;
+  private builtInSubmit?: ((text: string) => void) | undefined;
   private readonly openSettings: () => void;
+  private readonly getCommandNames: () => string[];
 
-  constructor(tui: any, theme: any, keybindings: any, openSettings: () => void) {
+  constructor(
+    tui: any,
+    theme: any,
+    keybindings: any,
+    openSettings: () => void,
+    getCommandNames: () => string[],
+  ) {
     super(tui, theme, keybindings);
     this.openSettings = openSettings;
+    this.getCommandNames = getCommandNames;
     // Editor declares onSubmit as a class field, which would shadow a
     // prototype accessor. Define the accessor on the instance so Pi's
     // `newEditor.onSubmit = builtInHandler` assignment is intercepted.
@@ -709,13 +737,74 @@ class HarnessEditor extends CustomEditor {
       get: () => this.submitImpl,
       set: (fn: ((text: string) => void) | undefined) => {
         this.builtInSubmit = fn;
-        this.submitImpl = wrapSubmit(fn, this.openSettings, () => this.setText(""));
+        this.submitImpl = wrapSubmit(
+          fn,
+          this.openSettings,
+          () => this.setText(""),
+          (text) => this.recordHistory(text),
+        );
       },
     });
   }
 
   getBuiltInSubmit(): ((text: string) => void) | undefined {
     return this.builtInSubmit;
+  }
+
+  recordHistory(text: string): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const current = this.getHistory();
+    const next = addHistoryEntry(current, trimmed);
+    if (next.length === current.length && next.every((item, index) => item === current[index])) return;
+    this.setHistory(next);
+    saveHistory(next);
+  }
+
+  recordHistoryFromMessage(content: unknown): void {
+    if (typeof content === "string") {
+      this.recordHistory(content);
+      return;
+    }
+    if (!Array.isArray(content)) return;
+    const text = content
+      .map((block: any) => (block?.type === "text" && typeof block.text === "string" ? block.text : ""))
+      .filter(Boolean)
+      .join("\n");
+    if (text.trim()) this.recordHistory(text);
+  }
+
+  private getHistory(): string[] {
+    return (this as any).history ?? [];
+  }
+
+  private setHistory(entries: string[]): void {
+    (this as any).history = [...entries];
+    (this as any).historyIndex = -1;
+    (this as any).historyDraft = null;
+  }
+
+  private isCommand(text: string): boolean {
+    if (!text.startsWith("/")) return false;
+    const name = text.slice(1).split(/\s/, 1)[0];
+    if (!name) return false;
+    if (BUILTIN_SLASH_COMMANDS.has(name)) return true;
+    return this.getCommandNames().includes(name);
+  }
+
+  handleInput(data: string): void {
+    // Record commands and bash commands before Pi clears the editor or runs
+    // its own submit handler. Pi's built-in submit path does not add these to
+    // editor history.
+    const keybindings = (this as any).keybindings;
+    const isSubmit = keybindings?.matches?.(data, "tui.input.submit");
+    if (isSubmit) {
+      const text = this.getText().trim();
+      if (text && (this.isCommand(text) || text.startsWith("!"))) {
+        this.recordHistory(text);
+      }
+    }
+    super.handleInput(data);
   }
 }
 
@@ -780,6 +869,32 @@ export function registerSettingsMenu(pi: ExtensionAPI, _config: HarnessConfig) {
   let currentEditor: HarnessEditor | undefined;
   let settingsCommandRegistered = false;
 
+  const seedHistory = (ctx: any) => {
+    if (!currentEditor) return;
+    setHistoryAgentDir(getAgentDir());
+    const stored = loadHistory();
+    const branch = ctx.sessionManager?.getBranch?.() ?? ctx.sessionManager?.getEntries?.() ?? [];
+    const sessionEntries = extractHistoryFromSession(branch);
+    // Oldest first so the most recent entries end up at the front.
+    let merged = stored;
+    for (const entry of sessionEntries) merged = addHistoryEntry(merged, entry);
+    (currentEditor as any).history = [...merged];
+    (currentEditor as any).historyIndex = -1;
+    (currentEditor as any).historyDraft = null;
+    saveHistory(merged);
+  };
+
+  pi.on("message_end", async (event, ctx) => {
+    if (ctx.mode !== "tui" || !currentEditor) return;
+    const message = event.message as any;
+    if (message?.role === "user") {
+      currentEditor.recordHistoryFromMessage(message.content);
+    } else if (message?.role === "bashExecution") {
+      const command = typeof message.command === "string" ? message.command.trim() : "";
+      if (command) currentEditor.recordHistoryFromMessage(message.excludeFromContext ? `!!${command}` : `!${command}`);
+    }
+  });
+
   pi.on("session_start", async (_event, ctx) => {
     if (ctx.mode !== "tui") {
       // In TUI mode the built-in /settings command exists; our editor wrapper
@@ -798,22 +913,29 @@ export function registerSettingsMenu(pi: ExtensionAPI, _config: HarnessConfig) {
     }
     if (!ctx.hasUI) return;
     ctx.ui.setEditorComponent((tui, theme, keybindings) => {
-      currentEditor = new HarnessEditor(tui, theme, keybindings, async () => {
-        if (!ctx.isIdle()) {
-          ctx.ui.notify("Wait for the current turn to finish before opening settings.", "warning");
-          return;
-        }
-        const result = await openHarnessSettingsTui(ctx);
-        if (!result) return;
-        if (result.action === "builtin") {
-          if (result.changed) {
-            ctx.ui.notify("Harness settings saved; run /reload to apply them.", "info");
+      currentEditor = new HarnessEditor(
+        tui,
+        theme,
+        keybindings,
+        async () => {
+          if (!ctx.isIdle()) {
+            ctx.ui.notify("Wait for the current turn to finish before opening settings.", "warning");
+            return;
           }
-          currentEditor?.getBuiltInSubmit()?.("/settings");
-          return;
-        }
-        if (result.changed) await reloadHarness(pi, ctx);
-      });
+          const result = await openHarnessSettingsTui(ctx);
+          if (!result) return;
+          if (result.action === "builtin") {
+            if (result.changed) {
+              ctx.ui.notify("Harness settings saved; run /reload to apply them.", "info");
+            }
+            currentEditor?.getBuiltInSubmit()?.("/settings");
+            return;
+          }
+          if (result.changed) await reloadHarness(pi, ctx);
+        },
+        () => pi.getCommands().map((command) => command.name),
+      );
+      seedHistory(ctx);
       return currentEditor;
     });
   });

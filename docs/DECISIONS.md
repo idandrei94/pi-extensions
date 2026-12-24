@@ -144,12 +144,16 @@
   called for a goal tool/command and stall detection.
 - **Decision:** implement `/goal` commands, a `goal` tool for
   complete/blocked/pause/status, hidden kickoff/continuation messages on
-  `agent_settled`, stall detection based on tool activity, token budget, and
-  footer status.
+  `agent_settled`, stall detection based on tool activity, and footer status.
+  `/goal pause` also aborts the running agent. A goal runs until the agent
+  marks it complete, the user pauses/clears it, or stall detection pauses it.
+  There is no token budget and no round cap; token usage is tracked for
+  reporting only.
 - **Consequences:**
   - No extra reviewer LLM call per round.
   - The model must call the goal tool with evidence to complete a goal.
   - Goal state persists in session entries and survives resume/fork.
+  - Legacy `budget-limited` states load as paused.
 
 ## ADR-013: Read global settings directly at extension load
 

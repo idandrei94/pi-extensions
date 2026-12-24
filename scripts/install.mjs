@@ -62,16 +62,25 @@ function parseFrontmatterName(content, fallback) {
   return nameMatch[1].replace(/^["']|["']$/g, "").trim() || fallback;
 }
 
+const SKILL_VERB = { Call: "Read", call: "read", calls: "reads", calling: "reading" };
+
 function transformSkill(content) {
-  return content
-    .replace(/Call the Skill tool twice, for "([^"]+)" and "([^"]+)"/g, 'Read the skill files for "$1" and "$2" (use the read tool on their SKILL.md)')
-    .replace(/call the Skill tool twice, for "([^"]+)" and "([^"]+)"/g, 'read the skill files for "$1" and "$2" (use the read tool on their SKILL.md)')
-    .replace(/Call the Skill tool with "([^"]+)"/g, 'Read the skill file for "$1" (use the read tool on its SKILL.md)')
-    .replace(/call the Skill tool with "([^"]+)"/g, 'read the skill file for "$1" (use the read tool on its SKILL.md)')
-    .replace(/Call the Skill tool with `([^`]+)`/g, "read the skill file for `$1` (use the read tool on its SKILL.md)")
-    .replace(/call the Skill tool with `([^`]+)`/g, "read the skill file for `$1` (use the read tool on its SKILL.md)")
-    .replace(/Skill tool/g, "skill file (use the read tool on its SKILL.md)")
-    .replace(/skill:\/\/([a-z0-9-]+)/g, "the skill file for $1");
+  let out = content;
+  out = out.replace(
+    /\b(Call|call|calls|calling) the Skill tool twice, for ("[^"]+") and ("[^"]+")/g,
+    (_, verb, a, b) => `${SKILL_VERB[verb]} the skill files for ${a} and ${b} (use the read tool on their SKILL.md)`,
+  );
+  out = out.replace(
+    /\b(Call|call|calls|calling) the Skill tool with ("[^"]+"|`[^`]+`)/g,
+    (_, verb, target) => `${SKILL_VERB[verb]} the skill file for ${target} (use the read tool on its SKILL.md)`,
+  );
+  out = out.replace(
+    /\b(Call|call|calls|calling) the Skill tool for\b/g,
+    (_, verb) => `${SKILL_VERB[verb]} the skill files for`,
+  );
+  out = out.replace(/\bSkill tool\b/g, "skill file (use the read tool on its SKILL.md)");
+  out = out.replace(/skill:\/\/([a-z0-9-]+)/g, "the skill file for $1");
+  return out;
 }
 
 function walkSkillFiles(dir) {
@@ -95,7 +104,7 @@ function walkSkillFiles(dir) {
   return files;
 }
 
-function installSkillsFromSource(agentDir, source) {
+function installSkillsFromSource(agentDir, source, { transform = false } = {}) {
   const skillsDir = path.join(agentDir, "skills");
   fs.mkdirSync(skillsDir, { recursive: true });
   let installed = 0;
@@ -106,8 +115,10 @@ function installSkillsFromSource(agentDir, source) {
     const name = parseFrontmatterName(content, path.basename(sourceDir));
     const destDir = path.join(skillsDir, name);
     copyDir(sourceDir, destDir);
-    const destSkillFile = path.join(destDir, "SKILL.md");
-    fs.writeFileSync(destSkillFile, transformSkill(content), "utf8");
+    if (transform) {
+      const destSkillFile = path.join(destDir, "SKILL.md");
+      fs.writeFileSync(destSkillFile, transformSkill(content), "utf8");
+    }
     installed++;
   }
   return installed;
@@ -115,9 +126,11 @@ function installSkillsFromSource(agentDir, source) {
 
 function installSkills(agentDir, extraSource) {
   const repoSkills = path.join(repoRoot, "skills");
+  // skills/ is already Pi-ready; copy it verbatim.
   installSkillsFromSource(agentDir, repoSkills);
   if (extraSource && fs.existsSync(extraSource) && path.resolve(extraSource) !== path.resolve(repoSkills)) {
-    installSkillsFromSource(agentDir, extraSource);
+    // External workspace skills are still OpenCode-flavoured; transform on install.
+    installSkillsFromSource(agentDir, extraSource, { transform: true });
   }
   const skillsDir = path.join(agentDir, "skills");
   return fs

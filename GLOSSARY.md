@@ -20,7 +20,7 @@
 - **Agent definition**: a Markdown file in `~/.pi/agent/agents/` describing a
   subagent's name, tools, model, thinking level, and prompt.
 - **Goal**: a persistent objective for the session, advanced by continuations
-  until completed, paused, blocked, or out of budget.
+  until completed, paused, or blocked.
 - **Continuation**: a hidden prompt sent after a settled run to keep an active
   goal moving.
 - **Stall**: consecutive goal rounds without new tool activity.

@@ -1,4 +1,4 @@
-export type GoalStatus = "active" | "paused" | "complete" | "budget-limited" | "dropped";
+export type GoalStatus = "active" | "paused" | "complete" | "dropped";
 
 export interface GoalState {
   id: string;
@@ -6,9 +6,7 @@ export interface GoalState {
   status: GoalStatus;
   reason?: string;
   rounds: number;
-  maxRounds: number;
   stalls: number;
-  tokenBudget?: number;
   tokensUsed: number;
   timeUsedSeconds: number;
   createdAt: number;
@@ -29,7 +27,6 @@ export type GoalCommand =
   | { action: "resume" }
   | { action: "clear" }
   | { action: "complete" }
-  | { action: "budget"; budget?: number }
   | { action: "create"; objective: string };
 
 function nextTimestamp(state: GoalState, now: number): number {
@@ -39,17 +36,14 @@ function nextTimestamp(state: GoalState, now: number): number {
 export function createGoal(
   objective: string,
   now: number,
-  options: { maxRounds?: number; tokenBudget?: number; id?: string } = {},
+  options: { id?: string } = {},
 ): GoalState {
-  const maxRounds = Math.max(1, Math.floor(options.maxRounds ?? 50));
   return {
     id: options.id ?? `goal-${now}-${Math.random().toString(36).slice(2, 10)}`,
     objective: objective.trim(),
     status: "active",
     rounds: 0,
-    maxRounds,
     stalls: 0,
-    tokenBudget: options.tokenBudget,
     tokensUsed: 0,
     timeUsedSeconds: 0,
     createdAt: now,
@@ -63,20 +57,11 @@ export function pauseGoal(state: GoalState, reason: string, now: number): GoalSt
 }
 
 export function resumeGoal(state: GoalState, now: number): GoalState {
-  if (state.status !== "paused" && state.status !== "budget-limited" && state.status !== "complete") return state;
-  if (state.tokenBudget !== undefined && state.tokensUsed >= state.tokenBudget) {
-    return {
-      ...state,
-      status: "budget-limited",
-      reason: `Token budget exhausted (${state.tokensUsed}/${state.tokenBudget}); raise it with /goal budget <N>.`,
-      updatedAt: nextTimestamp(state, now),
-    };
-  }
+  if (state.status !== "paused" && state.status !== "complete") return state;
   return {
     ...state,
     status: "active",
     reason: undefined,
-    rounds: 1,
     stalls: 0,
     lastReason: undefined,
     updatedAt: nextTimestamp(state, now),
@@ -101,22 +86,6 @@ export function blockGoal(state: GoalState, reason: string, now: number): GoalSt
   };
 }
 
-export function setGoalBudget(state: GoalState, budget: number | undefined, now: number): GoalState {
-  const next: GoalState = {
-    ...state,
-    tokenBudget: budget,
-    updatedAt: nextTimestamp(state, now),
-  };
-  if (budget !== undefined && state.tokensUsed >= budget) {
-    next.status = "budget-limited";
-    next.reason = `Token budget exhausted (${state.tokensUsed}/${budget}).`;
-  } else if (state.status === "budget-limited" && (budget === undefined || state.tokensUsed < budget)) {
-    next.status = "active";
-    next.reason = undefined;
-  }
-  return next;
-}
-
 export function goalTokenCost(usage: GoalUsage): number {
   // Cache reads are cheap and excluded, matching oh-my-pi's goal accounting.
   return Math.max(0, usage.input) + Math.max(0, usage.cacheWrite) + Math.max(0, usage.output);
@@ -130,24 +99,27 @@ export function recordGoalUsage(
 ): GoalState {
   const tokensUsed = state.tokensUsed + goalTokenCost(usage);
   const timeUsedSeconds = state.timeUsedSeconds + Math.max(0, elapsedSeconds);
-  const next: GoalState = {
+  return {
     ...state,
     tokensUsed,
     timeUsedSeconds,
     updatedAt: nextTimestamp(state, now),
   };
-  if (state.status === "active" && state.tokenBudget !== undefined && tokensUsed >= state.tokenBudget) {
-    next.status = "budget-limited";
-    next.reason = `Token budget exhausted (${tokensUsed}/${state.tokenBudget}).`;
-  }
-  return next;
+}
+
+export function normalizeGoalState(state: GoalState): GoalState {
+  // Old sessions may persist the removed "budget-limited" status. Treat it as
+  // paused so status, footer and /goal resume all behave sensibly.
+  if ((state.status as string) !== "budget-limited") return state;
+  return {
+    ...state,
+    status: "paused",
+    reason: "Legacy token-budget state; use /goal resume to continue.",
+  };
 }
 
 export function canContinueGoal(state: GoalState | undefined): boolean {
-  if (!state || state.status !== "active") return false;
-  if (state.rounds >= state.maxRounds) return false;
-  if (state.tokenBudget !== undefined && state.tokensUsed >= state.tokenBudget) return false;
-  return true;
+  return !!state && state.status === "active";
 }
 
 export function advanceGoalRound(state: GoalState, now: number): GoalState {
@@ -193,13 +165,6 @@ export function parseGoalCommand(rawArgs: string): GoalCommand {
   if (control === "resume") return { action: "resume" };
   if (control === "clear" || control === "drop") return { action: "clear" };
   if (control === "complete") return { action: "complete" };
-  if (control === "budget" || control.startsWith("budget ")) {
-    const value = text.slice(6).trim().toLowerCase();
-    if (value === "" || value === "off" || value === "none") return { action: "budget", budget: undefined };
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed) || parsed < 0) return { action: "budget", budget: Number.NaN };
-    return { action: "budget", budget: Math.floor(parsed) };
-  }
   return { action: "create", objective: text };
 }
 
@@ -212,13 +177,10 @@ export function formatGoalStatus(state: GoalState | undefined): string {
         ? "Goal paused"
         : state.status === "complete"
           ? "Goal complete"
-          : state.status === "budget-limited"
-            ? "Goal budget-limited"
-            : "Goal dropped";
-  const budget = state.tokenBudget !== undefined ? ` / ${state.tokenBudget}` : "";
+          : "Goal dropped";
   const lines = [
     `${label}: ${state.objective}`,
-    `rounds ${state.rounds}/${state.maxRounds}, stalls ${state.stalls}, tokens ${state.tokensUsed}${budget}, time ${Math.round(state.timeUsedSeconds)}s`,
+    `rounds ${state.rounds}, stalls ${state.stalls}, tokens ${state.tokensUsed}, time ${Math.round(state.timeUsedSeconds)}s`,
   ];
   if (state.reason) lines.push(`reason: ${state.reason}`);
   return lines.join("\n");
@@ -226,12 +188,9 @@ export function formatGoalStatus(state: GoalState | undefined): string {
 
 export function goalFooterText(state: GoalState | undefined): string | undefined {
   if (!state) return undefined;
-  if (state.status === "active") {
-    const budget = state.tokenBudget !== undefined ? `/${state.tokenBudget}` : "";
-    return `goal ${state.rounds}/${state.maxRounds} ${state.tokensUsed}${budget}`;
-  }
-  if (state.status === "paused") return `goal paused (${state.rounds}/${state.maxRounds})`;
+  const roundsText = `${state.rounds} rounds`;
+  if (state.status === "active") return `goal ${roundsText} ${state.tokensUsed}`;
+  if (state.status === "paused") return `goal paused (${roundsText})`;
   if (state.status === "complete") return "goal complete";
-  if (state.status === "budget-limited") return "goal budget-limited";
   return undefined;
 }

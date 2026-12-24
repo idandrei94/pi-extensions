@@ -114,7 +114,7 @@ async function scenarioGoal() {
     const continuationReq = completeRequests[1];
     const continuationText = allMessageText(continuationReq.body);
     check(continuationText.includes("Continue working toward the active goal."), "continuation prompt sent", continuationText.slice(-300));
-    check(continuationText.includes("Round 1/50"), "continuation prompt includes round counter");
+    check(continuationText.includes("Round 1."), "continuation prompt includes round counter");
     check(continuationText.includes("<untrusted_objective>"), "continuation prompt includes objective");
 
     mark = client.frames.length;

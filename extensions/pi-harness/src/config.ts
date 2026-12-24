@@ -36,7 +36,6 @@ export interface HarnessConfig {
     downsample: number;
   };
   goal: {
-    maxRounds: number;
     maxStalls: number;
     maxObjective: number;
     continuationDelayMs: number;
@@ -85,7 +84,6 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     downsample: 3,
   },
   goal: {
-    maxRounds: 50,
     maxStalls: 3,
     maxObjective: 4000,
     continuationDelayMs: 800,
@@ -165,9 +163,6 @@ export function loadConfig(_pi: ExtensionAPI): HarnessConfig {
       env.PI_HARNESS_MAX_IMAGES_PER_PROMPT,
       config.images.maxImagesPerPrompt,
     );
-  }
-  if (env.PI_HARNESS_GOAL_MAX_ROUNDS) {
-    config.goal.maxRounds = positiveInt(env.PI_HARNESS_GOAL_MAX_ROUNDS, config.goal.maxRounds);
   }
   if (env.PI_HARNESS_GOAL_MAX_STALLS) {
     config.goal.maxStalls = positiveInt(env.PI_HARNESS_GOAL_MAX_STALLS, config.goal.maxStalls);

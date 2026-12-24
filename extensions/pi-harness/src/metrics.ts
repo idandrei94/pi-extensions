@@ -235,9 +235,8 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
     }
 
     if (goal) {
-      const budget = goal.tokenBudget !== undefined ? `/${formatTokens(goal.tokenBudget)}` : "";
       lines.push(
-        label("Goal") + value(`${goal.status} ${goal.rounds}/${goal.maxRounds} · ${formatTokens(goal.tokensUsed)}${budget} tok`),
+        label("Goal") + value(`${goal.status} ${goal.rounds} rounds · ${formatTokens(goal.tokensUsed)} tok`),
       );
       if (goal.reason) lines.push(`  ${theme.fg("dim", truncateToWidth(String(goal.reason), 42))}`);
     } else {

@@ -20,7 +20,7 @@ models.
 | `extensions/pi-harness/src/provider.ts` | `tirith` provider, wire model id `ds41-flash`, sampling, thinking, optional API key. |
 | `extensions/pi-harness/src/searsearch.ts` | `searsearch` tool backed by self-hosted SearXNG; curl first, Node HTTPS fallback with our CA. |
 | `extensions/pi-harness/src/subagents.ts` | `task` tool, semaphore queue (default max 2), single/parallel/chain, user-level agents only. |
-| `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, budget, footer status. |
+| `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status. |
 | `extensions/pi-harness/src/metrics.ts` | Session/turn tokens, cache hit %, PP/TG speeds, context usage, image count, subagent usage, `/metrics`. |
 | `extensions/pi-harness/src/images.ts` | Image count budget (default 32), cache-aware stepped eviction, DeepSeek grid preprocessing, image-error compaction. |
 | `extensions/pi-harness/src/compaction.ts` | Handoff/soft compaction with goal objective preservation and image-error trigger exclusion. |
@@ -32,7 +32,7 @@ models.
 | `config/SYSTEM.md` | Light, unopinionated system prompt replacing Pi's default preamble. |
 | `config/AGENTS.md` | Fallback global instructions; install copies `~/.config/opencode/AGENTS.md` when present. |
 | `agents/` | User-level agents: `task`, `explore`, `general`, `reviewer`, `implementer`. |
-| `skills/` | Flattened workspace skills plus `skills/strixfold/`; install copies them to `~/.pi/agent/skills/` and can also sync from `D:\projects\ai\omp\.opencode\skills`. |
+| `skills/` | Pi-ready skills: flattened workspace skills plus `skills/strixfold/`, with OpenCode "Skill tool" wording already rewritten to Pi's read-the-SKILL.md flow. Copy verbatim to `~/.pi/agent/skills/`. Install can also sync from `D:\projects\ai\omp\.opencode\skills` (transformed on install). |
 | `scripts/install.mjs` | Installs the bundle into `~/.pi/agent` (or `--agent-dir`). |
 | `scripts/pi-harness.ps1` | Optional Windows launcher that exports the private CA env vars. |
 | `tests/` | Unit tests, mock OpenAI server tests, and live StrixFold tests. |
@@ -59,6 +59,10 @@ models.
 - **Provider:** only `tirith` (OpenAI-compatible StrixFold). Wire model id is
   rewritten to `ds41-flash`; tool turns sample `temperature 0.6`, `top_k 40`;
   thinking high/off; optional `TIRITH_API_KEY` (unset sends sentinel `N/A`).
+- **Prompt history:** up/down arrows browse previous prompts, including slash
+  commands and `!` bash commands. History persists across sessions in
+  `~/.pi/agent/prompt-history.json` (last 100 unique entries, newest first) and
+  is seeded from the current session's user messages and bash executions.
 - **Analytics:** a right-side TUI overlay panel (non-capturing, shown when the
   terminal is at least 130x24) with verbose session/turn metrics: model,
   context usage, image count, tokens, cache hit %, overall and per-turn PP/TG
@@ -73,10 +77,10 @@ models.
   DeepSeek V4.1 grid (14px patch, 3:1 downsample, 1024-token cap, 2 MiB target,
   JPEG q85) with a content-hash LRU cache. The system prompt tells the model not
   to load more than 10 images at once.
-- **Goal:** `/goal <objective>`, `/goal`, `pause`, `resume`, `clear`, `budget N`,
+- **Goal:** `/goal <objective>`, `/goal`, `pause`, `resume`, `clear`,
   `complete`; `goal` tool for complete/blocked/status; continuation on
-  `agent_settled`; stall detection; token budget; footer status; persisted via
-  `goal-state` custom entries.
+  `agent_settled`; stall detection; footer status; persisted via `goal-state`
+  custom entries.
 - **Fork/rewind:** `/fork-at` lists user messages and assistant turns and forks
   before/at the selected point; `/rewind` navigates the tree and restores user
   text to the editor.
@@ -109,10 +113,11 @@ node scripts/install.mjs --agent-dir C:\path\to\agent
 The installer:
 - copies `extensions/pi-harness` to `<agent-dir>/extensions/pi-harness`;
 - copies `agents/*.md` to `<agent-dir>/agents`;
-- installs the repo `skills/` bundle into `<agent-dir>/skills/<name>/` and
-  optionally syncs the workspace `.opencode/skills` (default
-  `D:\projects\ai\omp\.opencode\skills`, or `--skills-source`), adapting
-  OpenCode "Skill tool" references to Pi's read-the-SKILL.md flow;
+- copies the repo `skills/` bundle verbatim into `<agent-dir>/skills/<name>/`
+  (it is already Pi-ready) and optionally syncs the workspace
+  `.opencode/skills` (default `D:\projects\ai\omp\.opencode\skills`, or
+  `--skills-source`), transforming OpenCode "Skill tool" references to Pi's
+  read-the-SKILL.md flow on install;
 - merges `config/settings.json` into `<agent-dir>/settings.json` (backs up an
   existing file to `settings.json.bak`);
 - installs `SYSTEM.md` and `AGENTS.md` if missing (use `--force` to replace).
@@ -126,7 +131,7 @@ Custom harness settings live under `harness` in `settings.json`:
   "harness": {
     "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false },
     "images": { "budget": 32, "evictionStepPercent": 25, "maxImagesPerPrompt": 10 },
-    "goal": { "maxRounds": 50, "maxStalls": 3, "maxObjective": 4000 },
+    "goal": { "maxStalls": 3, "maxObjective": 4000 },
     "compaction": { "methodOrder": ["handoff", "soft"], "maxSummaryTokens": 16384 },
     "provider": { "baseUrl": "...", "wireModelId": "ds41-flash" }
   }
@@ -137,7 +142,7 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 `PI_HARNESS_WIRE_MODEL_ID`, `PI_HARNESS_API_KEY`,
 `PI_HARNESS_SUBAGENTS_MAX_CONCURRENCY`, `PI_HARNESS_IMAGE_BUDGET`,
 `PI_HARNESS_IMAGE_EVICTION_STEP`, `PI_HARNESS_MAX_IMAGES_PER_PROMPT`,
-`PI_HARNESS_GOAL_MAX_ROUNDS`, `PI_HARNESS_GOAL_MAX_STALLS`, `SEARXNG_URL`,
+`PI_HARNESS_GOAL_MAX_STALLS`, `SEARXNG_URL`,
 `TIRITH_API_KEY`.
 
 ## Validation
@@ -145,7 +150,7 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (29 tests)
+npm test                 # unit tests (34 tests)
 npm run test:mock        # mock OpenAI server scenarios
 node tests/settings-menu.mjs  # /settings menu persistence + reload (RPC fallback)
 npm run test:live        # live StrixFold scenarios (requires Pi CLI + StrixFold)

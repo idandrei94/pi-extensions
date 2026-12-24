@@ -20,8 +20,10 @@ Delivered deviations from the original module split:
   StrixFold image-limit error by triggering overflow compaction (with an
   `agent_before_settle` fallback when Pi cannot prepare a cut point).
 - `goal` uses a goal tool (`complete`/`blocked`/`pause`/`status`) plus
-  continuation, stall detection, and token budget instead of a separate reviewer
-  LLM call.
+  continuation and stall detection instead of a separate reviewer LLM call.
+  `/goal pause` also aborts the running agent. There is no token budget and no
+  round cap; a goal runs until the agent marks it complete or the user stops it
+  (stall detection still pauses a stuck goal).
 - `fork-rewind` adds `/fork-at` and `/rewind`; per-workspace history is Pi's
   built-in session directory.
 - `question` is a custom tool with options, free-form answers, and multi-select.
@@ -32,6 +34,10 @@ Delivered deviations from the original module split:
   `/settings` via a custom editor wrapper and opens a searchable menu for all
   harness parameters plus key Pi settings; RPC uses a select/input fallback.
   Changes save to `settings.json` and reload.
+- Prompt history was added after the initial plan: up/down arrows browse
+  previous prompts (including slash and `!` bash commands), persisted across
+  sessions in `~/.pi/agent/prompt-history.json` (last 100 unique entries) and
+  seeded from the current session.
 - Pi 1.11.0 is installed globally on this machine (`npm install -g
   @earendil-works/pi-coding-agent@1.11.0`).
 
@@ -163,7 +169,7 @@ Approach:
 
 - State persisted via `pi.appendEntry` (goal id, objective, status, tokens,
   time, continuation count).
-- `/goal` command: create, show, pause, resume, drop, budget.
+- `/goal` command: create, show, pause, resume, clear, complete.
 - Continuation on `agent_settled` / `agent_end`: if active and not complete,
   send a hidden continuation via `pi.sendUserMessage` or `pi.sendMessage`.
 - Stall detection: if no new tool activity/progress after N continuations,
@@ -176,7 +182,7 @@ Verify:
 - `/goal <objective>` creates active goal; first turn runs; continuation
   starts after a yield.
 - Goal tool/command marks complete; goal clears.
-- Budget/time limits pause the goal.
+- Round/stall limits pause the goal.
 
 ### 5. `metrics` (Phase 2)
 
@@ -307,7 +313,7 @@ Approach:
 | DeepSeek V4.1 compat fields missing | Rewrite payload in `before_provider_request`; verify with live StrixFold. |
 | Image resize library missing | Use `photon-node` (Pi dependency) or a small extension dependency. |
 | Subagent child process lifecycle | Reuse Pi subagent example; add semaphore queue and cleanup. |
-| Goal continuation loops | Stall detection, budget, pause/drop; test with RPC. |
+| Goal continuation loops | Stall detection, pause/resume; test with RPC. |
 | Image eviction breaks cache | Eviction memory + stepped drops; test with mock server. |
 | Compaction quality | Structured handoff prompt + known-fact tests; manual review. |
 | Project trust does not gate `.pi/agents` | Subagent extension defaults to user-level agents only. |
