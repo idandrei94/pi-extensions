@@ -48,6 +48,10 @@ class AnalyticsPanel implements Component {
   invalidate(): void {
     this.box.invalidate();
   }
+
+  handleInput(_data: string): void {
+    // Non-capturing overlay: the editor keeps keyboard focus.
+  }
 }
 
 function numberOrUndefined(value: unknown): number | undefined {
