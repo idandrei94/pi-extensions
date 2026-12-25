@@ -347,3 +347,25 @@
     `/goal pause`.
   - Thresholds and weights are calibrated on one real transcript and may need
     tuning.
+
+## ADR-025: `/btw` side questions use one-shot `complete()`, not a session fork
+
+- **Status:** accepted
+- **Context:** opencode's `/btw` calls `session.generate`, which sends the
+  session's prompt, history and tool declarations in one LLM call with no tool
+  loop and no history mutation. A real Pi fork (`ctx.fork` or a child `pi`
+  process) would switch or persist a session and let the model run tools.
+- **Decision:** implement `/btw` as a one-shot `ctx.modelRegistry.complete()`
+  over the current session projection, with thinking off and the question
+  appended as a user message. Pass `onPayload` with the StrixFold rewrite
+  because `complete()` bypasses `before_provider_request`. Show the answer in a
+  centered markdown overlay (TUI) or a `btw-answer` widget (RPC). Record no
+  usage and write nothing to the session.
+- **Consequences:**
+  - The session and its prompt cache prefix are untouched; the same prompt and
+    tools let StrixFold reuse the cached prefix.
+  - A model that calls a tool returns no text; `/btw` shows a warning instead
+    of running the tool.
+  - Overlays have no layout height, so the view scrolls a manual window of the
+    markdown body instead of using `ScrollView`.
+  - Usage from `/btw` is not counted in `/metrics` or session totals.

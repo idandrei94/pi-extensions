@@ -1,0 +1,227 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, copyToClipboard, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Markdown, matchesKey, truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import {
+  BTW_CHROME_LINES,
+  buildBtwContext,
+  clampScroll,
+  extractAnswerText,
+  questionPreview,
+  renderBtwView,
+} from "./btw-core.ts";
+import type { HarnessConfig } from "./config.ts";
+import { rewriteStrixfoldPayload } from "./payload.ts";
+
+const OVERLAY_OPTIONS = {
+  anchor: "center" as const,
+  width: "80%",
+  maxHeight: "70%",
+  margin: 1,
+};
+
+function activeToolDeclarations(pi: ExtensionAPI): Array<{ name: string; description: string; parameters: unknown }> {
+  const active = new Set(pi.getActiveTools?.() ?? []);
+  const all = pi.getAllTools?.() ?? [];
+  return all
+    .filter((tool) => active.has(tool.name))
+    .map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
+}
+
+function overlayMaxHeight(rows: number): number {
+  return Math.max(6, Math.min(Math.floor(rows * 0.7), rows - 2));
+}
+
+export class BtwAnswerView implements Component {
+  private readonly question: string;
+  private readonly answer: string;
+  private readonly theme: any;
+  private readonly tui: any;
+  private readonly done: (result: string | undefined) => void;
+  private readonly markdown: Markdown;
+  private readonly maxHeight: number;
+  private scrollTop = 0;
+  private copied = false;
+  private bodyLines: string[] = [];
+  private cachedWidth?: number;
+  private cachedLines?: string[];
+
+  constructor(options: {
+    question: string;
+    answer: string;
+    theme: any;
+    tui: any;
+    done: (result: string | undefined) => void;
+  }) {
+    this.question = options.question;
+    this.answer = options.answer;
+    this.theme = options.theme;
+    this.tui = options.tui;
+    this.done = options.done;
+    this.markdown = new Markdown(options.answer, 1, 0, getMarkdownTheme());
+    this.maxHeight = overlayMaxHeight(options.tui?.terminal?.rows ?? 24);
+  }
+
+  private visibleRows(): number {
+    return Math.max(1, this.maxHeight - BTW_CHROME_LINES);
+  }
+
+  private invalidateCache(): void {
+    this.cachedWidth = undefined;
+    this.cachedLines = undefined;
+  }
+
+  private copy(): void {
+    void copyToClipboard(this.answer)
+      .then(() => {
+        this.copied = true;
+        this.invalidateCache();
+        this.tui?.requestRender?.();
+      })
+      .catch(() => {
+        this.copied = false;
+      });
+  }
+
+  private scrollBy(delta: number): void {
+    this.scrollTop = clampScroll(this.scrollTop + delta, this.bodyLines.length, this.visibleRows());
+    this.invalidateCache();
+    this.tui?.requestRender?.();
+  }
+
+  private scrollTo(target: number): void {
+    this.scrollTop = clampScroll(target, this.bodyLines.length, this.visibleRows());
+    this.invalidateCache();
+    this.tui?.requestRender?.();
+  }
+
+  render(width: number): string[] {
+    if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
+
+    this.bodyLines = this.markdown.render(Math.max(1, width));
+    const view = renderBtwView({
+      width,
+      visibleRows: this.visibleRows(),
+      question: this.question,
+      bodyLines: this.bodyLines,
+      scrollTop: this.scrollTop,
+      copied: this.copied,
+      theme: this.theme,
+      truncate: truncateToWidth,
+    });
+    this.scrollTop = view.scrollTop;
+    this.cachedWidth = width;
+    this.cachedLines = view.lines;
+    return this.cachedLines;
+  }
+
+  handleInput(data: string): void {
+    if (matchesKey(data, "escape") || data === "q") {
+      this.done(undefined);
+      return;
+    }
+    if (data === "c") {
+      this.copy();
+      return;
+    }
+    if (matchesKey(data, "up") || data === "k") {
+      this.scrollBy(-1);
+    } else if (matchesKey(data, "down") || data === "j") {
+      this.scrollBy(1);
+    } else if (matchesKey(data, "pageup")) {
+      this.scrollBy(-this.visibleRows());
+    } else if (matchesKey(data, "pagedown") || matchesKey(data, "space")) {
+      this.scrollBy(this.visibleRows());
+    } else if (matchesKey(data, "home") || data === "g") {
+      this.scrollTo(0);
+    } else if (matchesKey(data, "end") || data === "G") {
+      this.scrollTo(Number.MAX_SAFE_INTEGER);
+    }
+  }
+
+  invalidate(): void {
+    this.invalidateCache();
+    this.markdown.invalidate();
+  }
+}
+
+export function registerBtw(pi: ExtensionAPI, config: HarnessConfig) {
+  pi.registerCommand("btw", {
+    description: "Ask a side question about the conversation without adding it to the session",
+    handler: async (args, ctx) => {
+      const isTui = ctx.mode === "tui" && ctx.hasUI;
+
+      let question = args.trim();
+      if (!question) {
+        if (!ctx.hasUI) {
+          ctx.ui.notify("Usage: /btw <question>", "warning");
+          return;
+        }
+        const input = await ctx.ui.input("/btw", "Ask anything");
+        question = (input ?? "").trim();
+      }
+      if (!question) return;
+
+      const model = ctx.model;
+      if (!model || !ctx.modelRegistry?.complete) {
+        ctx.ui.notify("No model available for /btw.", "error");
+        return;
+      }
+
+      ctx.ui.setStatus("btw", "⋯ /btw");
+      try {
+        const projection = ctx.sessionManager.buildSessionProjection();
+        const llmMessages = convertToLlm(projection.messages);
+        const context = buildBtwContext({
+          messages: llmMessages,
+          systemPrompt: ctx.getSystemPrompt(),
+          tools: activeToolDeclarations(pi),
+          question,
+        });
+
+        // complete() bypasses the agent loop's before_provider_request hook, so apply
+        // the StrixFold payload rewrite (wire model id, sampling, no tool_choice) here.
+        const providerId = config.provider.id;
+        const response = await ctx.modelRegistry.complete(model, context, {
+          maxTokens: Math.min(model.maxTokens ?? 4096, 4096),
+          cacheRetention: "none",
+          sessionId: ctx.sessionManager.getSessionId(),
+          onPayload: (payload: unknown) =>
+            ctx.model?.provider === providerId
+              ? rewriteStrixfoldPayload(payload, config.provider.wireModelId, config.provider.sampling)
+              : payload,
+        });
+
+        if (response?.stopReason === "error" || response?.stopReason === "aborted") {
+          ctx.ui.notify(`/btw failed: ${response.errorMessage ?? response.stopReason}`, "error");
+          return;
+        }
+
+        const answer = extractAnswerText(response?.content);
+        if (!answer) {
+          ctx.ui.notify("/btw got no text back (the model may have tried to call a tool).", "warning");
+          return;
+        }
+
+        if (isTui) {
+          await ctx.ui.custom<string | undefined>(
+            (tui: any, theme: any, _keybindings: any, done: (result: string | undefined) => void) =>
+              new BtwAnswerView({ question, answer, theme, tui, done }),
+            { overlay: true, overlayOptions: OVERLAY_OPTIONS },
+          );
+        } else if (ctx.hasUI) {
+          // RPC mode: custom() returns undefined, so show the answer as a widget instead.
+          ctx.ui.setWidget("btw-answer", [`/btw ${questionPreview(question)}`, "", ...answer.split("\n")], {
+            placement: "aboveEditor",
+          });
+          ctx.ui.notify("/btw answer shown above editor.", "info");
+        } else {
+          ctx.ui.notify(answer, "info");
+        }
+      } catch (error) {
+        ctx.ui.notify(`/btw failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+      } finally {
+        ctx.ui.setStatus("btw", undefined);
+      }
+    },
+  });
+}

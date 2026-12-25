@@ -29,6 +29,8 @@ models.
 | `extensions/pi-harness/src/paste-expand.ts` | Click a `[paste #N +X lines]` marker in the editor to expand it inline to its content. |
 | `extensions/pi-harness/src/compaction.ts` | Handoff/soft compaction with goal objective preservation and image-error trigger exclusion. |
 | `extensions/pi-harness/src/fork.ts` | `/fork-at` from any user/assistant entry and `/rewind`. |
+| `extensions/pi-harness/src/btw.ts` | `/btw` one-shot side question from the session context; overlay answer, nothing written to the session. |
+| `extensions/pi-harness/src/btw-core.ts` | Pure `/btw` logic: context building, answer text, overlay layout and scroll. |
 | `extensions/pi-harness/src/question.ts` | `question` clarification tool with options and free-form answers. |
 | `extensions/pi-harness/src/prompt.ts` | Adds a small dynamic `<harness>` section to the system prompt. |
 | `extensions/pi-harness/src/settings-menu.ts` | `/settings` menu for all harness parameters and key Pi settings; saves to `settings.json` and reloads. |
@@ -116,6 +118,13 @@ models.
 - **Fork/rewind:** `/fork-at` lists user messages and assistant turns and forks
   before/at the selected point; `/rewind` navigates the tree and restores user
   text to the editor.
+- **Side questions (`/btw`):** `/btw <question>` (or `/btw` alone to prompt)
+  sends the session's system prompt, history and active tool declarations plus
+  the question to the current model in one `complete()` call. Thinking is off,
+  no tool loop runs, and nothing is written to the session. The answer opens in
+  a centered markdown overlay: `j/k` or arrows scroll, `PgUp/PgDn` page, `g/G`
+  jump, `c` copies, `esc` closes. In RPC mode the answer shows as a `btw-answer`
+  widget above the editor.
 - **Per-workspace history:** Pi stores sessions under
   `~/.pi/agent/sessions/<encoded-cwd>/` by default. No override is needed.
 - **Question tool:** `question` with `questions[]`, options, free-form answers,
@@ -182,8 +191,10 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (40 tests)
+npm test                 # unit tests (68 tests)
 npm run test:mock        # mock OpenAI server scenarios
+node tests/mock-btw.mjs  # /btw payload and no-session-mutation checks
+node tests/live-btw.mjs  # live /btw against StrixFold
 node tests/settings-menu.mjs  # /settings menu persistence + reload (RPC fallback)
 npm run test:live        # live StrixFold scenarios (requires Pi CLI + StrixFold)
 ```
@@ -194,13 +205,18 @@ tests use `PI_CLI` or the throwaway Pi runtime path
 `%TEMP%\opencode\pi-runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`.
 
 Verified in this workspace:
-- Unit tests: 29/29 pass.
+- Unit tests: 68/68 pass.
 - Mock core scenarios: provider payload/model/sampling/thinking, optional API
   key, question tool, image eviction (33 -> 25, stays 25), DeepSeek grid resize
   (1600x1600 -> 1302x1302), image-error compaction and fallback, subagent queue
   max 2, implementer thinking off.
 - Mock advanced scenarios: goal continuation/completion/stall, handoff
   compaction with known facts, `/fork-at`, `/rewind`, per-workspace session path.
+- `/btw`: mock test confirmed the same system prompt and tool declarations as
+  the main session, wire model id `ds41-flash`, sampling `0.6`/`40`, thinking
+  disabled, the question appended as the last user message, and no session
+  entries added. Live test answered from context and added nothing to the
+  session, with and without arguments.
 - Settings menu RPC test: `/settings` changed `harness.subagents.maxConcurrency`
   from 2 to 3, saved `settings.json`, reloaded, and showed the updated value.
 - Analytics panel: right-side non-capturing overlay in TUI; `/metrics` toggles

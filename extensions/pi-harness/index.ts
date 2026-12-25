@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { registerBtw } from "./src/btw.ts";
 import { trustPrivateCa } from "./src/ca.ts";
 import { registerCompaction } from "./src/compaction.ts";
 import { loadConfig } from "./src/config.ts";
@@ -31,5 +32,6 @@ export default function piHarness(pi: ExtensionAPI) {
   registerImagePaste(pi);
   registerCompaction(pi, config);
   registerFork(pi);
+  registerBtw(pi, config);
   registerSettingsMenu(pi, config);
 }

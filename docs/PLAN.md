@@ -299,6 +299,30 @@ Approach:
 - Subagent extension loads user-level agents only by default.
 - Skills are user-level in `~/.pi/agent/skills`, not project-level.
 
+### 11. `btw` (Phase 6)
+
+Purpose: ask a quick side question about the conversation without adding it to
+the session.
+
+Approach:
+
+- `/btw <question>` (or `/btw` to prompt) builds the transcript from
+  `ctx.sessionManager.buildSessionProjection()` + `convertToLlm()`, the current
+  prompt from `ctx.getSystemPrompt()`, and the active tool declarations from
+  `pi.getAllTools()` filtered by `pi.getActiveTools()`.
+- One `ctx.modelRegistry.complete()` call with thinking off, no tool loop, and
+  `onPayload` applying the StrixFold rewrite (`complete()` bypasses
+  `before_provider_request`).
+- Answer opens in a centered markdown overlay with scroll and copy; RPC mode
+  shows a `btw-answer` widget.
+- Nothing is written to the session.
+
+Verify:
+
+- Same system prompt and tool declarations as the main session request.
+- Wire model id `ds41-flash`, sampling `0.6`/`40`, thinking disabled.
+- Session entry count unchanged after `/btw`.
+
 ## Phases
 
 | Phase | Modules | Exit criteria |
@@ -309,6 +333,7 @@ Approach:
 | 3 | `image-budget` | 33 images -> 25, eviction memory verified. |
 | 4 | `compaction`, `fork-rewind` | Summary quality, fork/rewind verified. |
 | 5 | `skills`, `trust-config` | Workspace skills migrated; trust never; packaging/PATH. |
+| 6 | `btw` | Side question answers from context; session unchanged. |
 
 ## Testing strategy
 

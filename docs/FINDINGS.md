@@ -370,3 +370,41 @@ Pi extension API:
   omitting `reasoningEffort` sends `thinking: { type: "disabled" }`
   (`packages/ai/src/api/openai-completions.ts:851`), i.e. thinking off.
 - `ctx.modelRegistry.find(provider, modelId)` resolves the 400k reviewer model.
+
+## `/btw` side questions (Pi 1.11.0)
+
+Facts verified while adding `/btw`:
+
+- opencode's `/btw` (`opencode/packages/tui/src/feature-plugins/prompt/btw.tsx`)
+  is not a session fork. It calls `session.generate`, which sends the session's
+  system prompt, history and tool declarations plus the question in one LLM
+  call, runs no tool loop, and does not mutate history.
+- Pi has no built-in `/btw`. `pi.registerCommand("btw", ...)` is free.
+- `ctx.modelRegistry.complete(model, context, options)` accepts a `Context`
+  with `systemPrompt`, `messages` and `tools`. `normalizeContext()` folds the
+  prompt and tools into a leading system message
+  (`packages/ai/src/utils/transcript.ts`).
+- Pi's agent only prepends the system prompt when the transcript does not
+  already start with one (`packages/agent/src/agent.ts:86`). After compaction
+  the projection starts with a system message carrying the prompt and tool
+  declarations, so `/btw` mirrors that and passes no extra prompt or tools.
+- `ctx.sessionManager.buildSessionProjection().messages` +
+  `convertToLlm()` gives the LLM-shaped history. `ctx.getSystemPrompt()` gives
+  the current chained prompt. `pi.getAllTools()` filtered by
+  `pi.getActiveTools()` gives the active tool declarations.
+- **`complete()` bypasses `before_provider_request`.** That hook is wired as
+  `onPayload` on the Agent's stream function in `sdk.ts`, not on the model
+  runtime. Direct `complete()` calls send the catalog model id unless the
+  caller passes `onPayload` in the options. `/btw` passes
+  `rewriteStrixfoldPayload`; loop-guard's `complete()` does not, so its review
+  requests send `deepseek-v4.1-flash-400k` as the model id.
+- `ctx.ui.custom()` overlays render the component's `render(width)` directly
+  and slice to `maxHeight`; they do not give the component a layout height, so
+  `ScrollView` cannot be used inside an overlay. `/btw` renders a manual window
+  of the markdown body.
+- In RPC mode `ctx.ui.custom()` returns `undefined`; `/btw` falls back to a
+  `btw-answer` widget above the editor.
+- Mock test confirmed `/btw` sends the same system prompt and tool declarations
+  as the main session, `model: "ds41-flash"`, `temperature: 0.6`, `top_k: 40`,
+  `thinking: { type: "disabled" }`, the question as the last user message, and
+  no session entries added.
