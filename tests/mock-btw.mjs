@@ -2,7 +2,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PiRpcClient, uiRequests } from "./pi-rpc-client.mjs";
-import { startMockServer } from "./mock-openai-server.mjs";
+import { startMockServer, imagePartsInRequest } from "./mock-openai-server.mjs";
+
+const RED_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAACHSURBVHhe7dAhAQAADITA719681QAcQbJbjuzMdg0gMGmAQw2DWCwaQCDTQMYbBrAYNMABpsGMNg0gMGmAQw2DWCwaQCDTQMYbBrAYNMABpsGMNg0gMGmAQw2DWCwaQCDTQMYbBrAYNMABpsGMNg0gMGmAQw2DWCwaQCDTQMYbBrAYNMABpsHQ4jh0hEeUY0AAAAASUVORK5CYII=";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cli =
@@ -136,6 +139,49 @@ try {
     beforeCount,
     afterCount,
   });
+
+  // Image scenario: 33 images in the branch, then /btw must send the evicted
+  // prefix (25 images), not the raw 33.
+  const images33 = Array.from({ length: 33 }, () => ({ type: "image", data: RED_PNG, mimeType: "image/png" }));
+  await client.promptAndSettle("Describe these images briefly.", { images: images33 });
+  const mainBody = server.requests[server.requests.length - 1]?.body;
+  const mainImages = imagePartsInRequest(mainBody).length;
+  check(mainImages === 25, "main request evicts 33 -> 25 images", mainImages);
+
+  const mark2 = client.frames.length;
+  const btw2 = await client.send({ id: "btw-2", type: "prompt", message: "/btw how many images were in that message?" });
+  check(btw2.success && btw2.data?.disposition === "handled", "/btw with images handled", btw2.data);
+  await client.waitForFrame(
+    (frame) => frame.type === "extension_ui_request" && frame.method === "setWidget" && frame.widgetKey === "btw-answer",
+    60000,
+    mark2,
+  );
+  const btwBody2 = server.requests[server.requests.length - 1]?.body;
+  const btwImages = imagePartsInRequest(btwBody2).length;
+  check(btwImages === 25, "/btw sends the evicted prefix (25 images), not the raw 33", btwImages);
+
+  const mainMessages = mainBody?.messages ?? [];
+  const btwMessages2 = btwBody2?.messages ?? [];
+  const prefixMatches2 = mainMessages.every(
+    (message, index) => JSON.stringify(message) === JSON.stringify(btwMessages2[index]),
+  );
+  check(prefixMatches2, "/btw image prefix matches the main session request", {
+    mainCount: mainMessages.length,
+    btwCount: btwMessages2.length,
+  });
+
+  const mark3 = client.frames.length;
+  const metricsResp = await client.send({ id: "metrics-1", type: "prompt", message: "/metrics" });
+  check(metricsResp.success, "metrics command accepted");
+  const metricsWidget = client
+    .framesSince(mark3)
+    .find((f) => f.type === "extension_ui_request" && f.method === "setWidget" && f.widgetKey === "metrics-report");
+  const metricsLines = metricsWidget?.widgetLines ?? [];
+  check(
+    metricsLines.some((l) => l.includes("Images in context: 25 / 32")),
+    "metrics shows the effective image count (25 / 32), not the raw 33",
+    metricsLines.find((l) => l.includes("Images in context")),
+  );
 } catch (error) {
   check(false, "mock /btw run", error instanceof Error ? error.message : String(error));
   if (client.stderrText) console.log("stderr:", client.stderrText.slice(-2000));

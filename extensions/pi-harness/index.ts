@@ -27,11 +27,11 @@ export default function piHarness(pi: ExtensionAPI) {
   registerQuestion(pi);
   registerSubagents(pi, config);
   registerGoal(pi, config);
-  registerMetrics(pi, config);
-  registerImages(pi, config);
+  const images = registerImages(pi, config);
+  registerMetrics(pi, config, images);
   registerImagePaste(pi);
   registerCompaction(pi, config);
   registerFork(pi);
-  registerBtw(pi, config);
+  registerBtw(pi, config, images);
   registerSettingsMenu(pi, config);
 }

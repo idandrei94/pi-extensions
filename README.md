@@ -99,8 +99,10 @@ models.
   When over budget, oldest images are evicted in steps (default 25% of budget)
   and stay dropped until compaction/tree change. Images are resized to the
   DeepSeek V4.1 grid (14px patch, 3:1 downsample, 1024-token cap, 2 MiB target,
-  JPEG q85) with a content-hash LRU cache. The system prompt tells the model not
-  to load more than 10 images at once.
+  JPEG q85) with a content-hash LRU cache. The analytics panel and `/metrics`
+  show the effective (post-eviction) count. `/btw` applies the same eviction and
+  preprocessing so it sends the same prefix. The system prompt tells the model
+  not to load more than 10 images at once.
 - **Goal:** `/goal <objective>`, `/goal`, `pause`, `resume`, `clear`,
   `complete`; `goal` tool for complete/blocked/status; continuation on
   `agent_settled`; stall detection; footer status; persisted via `goal-state`

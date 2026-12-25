@@ -145,7 +145,13 @@ function base64Bytes(data: string): number {
   return Math.floor((data.length * 3) / 4);
 }
 
-export function registerImages(pi: ExtensionAPI, config: HarnessConfig) {
+export interface ImageTransform {
+  transform(messages: any[]): Promise<void>;
+  /** Number of images that would remain in a request after eviction. */
+  effectiveImageCount(messages: any[]): number;
+}
+
+export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTransform {
   const budget = config.images.budget;
   const step = Math.max(1, Math.floor((budget * config.images.evictionStepPercent) / 100));
   const evictedKeys = new Set<string>();
@@ -263,40 +269,56 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig) {
     clearPendingImageError();
   });
 
-  pi.on("context", async (event) => {
-    const messages = event.messages as any[];
-
-    // 1. Keep already-evicted images dropped (cache-aware: prefix stays stable).
-    let locations = collectImages(messages);
+  const planEviction = (locations: ImageLocation[]) => {
+    const alreadyEvicted: ImageLocation[] = [];
+    const candidates: ImageLocation[] = [];
     for (const location of locations) {
-      if (evictedKeys.has(location.key)) {
-        replaceWithPlaceholder(messages, location, budget);
-      }
+      if (evictedKeys.has(location.key)) alreadyEvicted.push(location);
+      else candidates.push(location);
     }
-
-    // 2. If still over budget, evict the oldest images in steps.
-    locations = collectImages(messages);
-    let remaining = locations.length;
+    const newlyEvicted: ImageLocation[] = [];
+    let remaining = candidates.length;
     let cursor = 0;
-    while (remaining > budget && cursor < locations.length) {
-      const dropCount = Math.min(step, remaining - budget + step - 1, locations.length - cursor);
-      for (let i = 0; i < dropCount && cursor < locations.length; i++, cursor++) {
-        const location = locations[cursor];
-        evictedKeys.add(location.key);
-        replaceWithPlaceholder(messages, location, budget);
+    while (remaining > budget && cursor < candidates.length) {
+      const dropCount = Math.min(step, remaining - budget + step - 1, candidates.length - cursor);
+      for (let i = 0; i < dropCount && cursor < candidates.length; i++, cursor++) {
+        newlyEvicted.push(candidates[cursor]);
         remaining--;
       }
     }
+    return { alreadyEvicted, newlyEvicted, remaining };
+  };
+
+  const transformMessages = async (messages: any[]): Promise<void> => {
+    // 1. Keep already-evicted images dropped (cache-aware: prefix stays stable).
+    const plan = planEviction(collectImages(messages));
+    for (const location of plan.alreadyEvicted) {
+      replaceWithPlaceholder(messages, location, budget);
+    }
+
+    // 2. If still over budget, evict the oldest images in steps.
+    for (const location of plan.newlyEvicted) {
+      evictedKeys.add(location.key);
+      replaceWithPlaceholder(messages, location, budget);
+    }
 
     // 3. DeepSeek grid preprocessing for the images that remain.
-    locations = collectImages(messages);
+    const locations = collectImages(messages);
     for (const location of locations) {
       const processed = await preprocessImage(location.block, location.hash);
       if (processed.data !== location.block.data || processed.mimeType !== location.block.mimeType) {
         messages[location.messageIndex].content[location.blockIndex] = processed;
       }
     }
+  };
 
+  const effectiveImageCount = (messages: any[]): number => {
+    return planEviction(collectImages(messages)).remaining;
+  };
+
+  pi.on("context", async (event) => {
+    const messages = event.messages as any[];
+    await transformMessages(messages);
     return { messages };
   });
 
@@ -344,4 +366,6 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig) {
       continue: true,
     };
   });
+
+  return { transform: transformMessages, effectiveImageCount };
 }

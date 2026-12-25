@@ -10,6 +10,7 @@ import {
   renderBtwView,
 } from "./btw-core.ts";
 import type { HarnessConfig } from "./config.ts";
+import type { ImageTransform } from "./images.ts";
 import { rewriteStrixfoldPayload } from "./payload.ts";
 
 const OVERLAY_OPTIONS = {
@@ -144,7 +145,7 @@ export class BtwAnswerView implements Component {
   }
 }
 
-export function registerBtw(pi: ExtensionAPI, config: HarnessConfig) {
+export function registerBtw(pi: ExtensionAPI, config: HarnessConfig, images?: ImageTransform) {
   pi.registerCommand("btw", {
     description: "Ask a side question about the conversation without adding it to the session",
     handler: async (args, ctx) => {
@@ -170,7 +171,13 @@ export function registerBtw(pi: ExtensionAPI, config: HarnessConfig) {
       ctx.ui.setStatus("btw", "⋯ /btw");
       try {
         const projection = ctx.sessionManager.buildSessionProjection();
-        const llmMessages = convertToLlm(projection.messages);
+        // Apply the same image eviction and grid preprocessing the agent loop
+        // applies in its `context` hook, so /btw sends the same prefix and stays
+        // under the image budget. Clone first: the projection holds references to
+        // the session's stored messages.
+        const messages = structuredClone(projection.messages);
+        if (images) await images.transform(messages);
+        const llmMessages = convertToLlm(messages);
         const context = buildBtwContext({
           messages: llmMessages,
           systemPrompt: ctx.getSystemPrompt(),

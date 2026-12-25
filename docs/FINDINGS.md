@@ -287,7 +287,9 @@ Facts verified while implementing and testing `extensions/pi-harness`:
 - **Image eviction:** Pi's `context` hook receives a deep copy of messages.
   Eviction keys are `<messageKey>#<blockIndex>#<sha256>`; evicted keys stay
   dropped across requests and clear on `session_compact`/`session_tree`.
-  33 images -> 25 sent; a text-only follow-up still sends 25.
+  33 images -> 25 sent; a text-only follow-up still sends 25. The analytics
+  panel and `/metrics` report the effective (post-eviction) count, not the raw
+  branch count.
 - **Subagents:** child `pi --mode json -p --no-session` processes load the same
   extension. Setting `PI_HARNESS_SUBAGENT_DEPTH`/`PI_HARNESS_DISABLE_SUBAGENTS`
   prevents the child from registering `task`. A shared FIFO semaphore enforces
@@ -404,6 +406,14 @@ Facts verified while adding `/btw`:
   of the markdown body.
 - In RPC mode `ctx.ui.custom()` returns `undefined`; `/btw` falls back to a
   `btw-answer` widget above the editor.
+- **`complete()` also bypasses the agent loop's `context` hook.** That hook is
+  wired as `transformContext` on the Agent in `sdk.ts`, so direct `complete()`
+  calls never run image eviction or grid preprocessing. `/btw` builds from
+  `buildSessionProjection().messages` and must apply the same image transform
+  explicitly. Clone the projection first: it holds references to the session's
+  stored messages (`sessionEntryToContextMessages` returns `entry.message`
+  directly). Without the transform `/btw` sent 35 raw images and got a 400 from
+  StrixFold's 32-image limit.
 - Mock test confirmed `/btw` sends the same system prompt and tool declarations
   as the main session, `model: "ds41-flash"`, `temperature: 0.6`, `top_k: 40`,
   `thinking: { type: "disabled" }`, the question as the last user message, and

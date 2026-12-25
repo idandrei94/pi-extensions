@@ -124,6 +124,9 @@
   - Normal sessions stay under the limit without server errors.
   - Image errors recover automatically and do not poison later requests.
   - Evicted images stay dropped until the prefix epoch moves, preserving cache.
+  - The image transform is shared with `/btw`, which bypasses the agent loop's
+    `context` hook; the analytics panel and `/metrics` report the effective
+    (post-eviction) count, not the raw branch count.
 
 ## ADR-011: Handoff/soft custom compaction
 
@@ -369,6 +372,9 @@
   - Overlays have no layout height, so the view scrolls a manual window of the
     markdown body instead of using `ScrollView`.
   - Usage from `/btw` is not counted in `/metrics` or session totals.
+  - `/btw` applies the same image eviction and grid preprocessing as the main
+    loop so its prefix matches the cached prefix and stays under the 32-image
+    limit.
 
 ## ADR-026: Streaming thinking-loop analyzer for active goals
 

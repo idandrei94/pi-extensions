@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Box, Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import type { HarnessConfig } from "./config.ts";
+import type { ImageTransform } from "./images.ts";
 import {
   aggregateUsage,
   cacheHitPercent,
@@ -95,15 +96,11 @@ function countImagesInMessages(messages: any[]): number {
   return count;
 }
 
-function countImagesInContext(ctx: any): number {
+function countImagesInContext(ctx: any, images?: ImageTransform): number {
   try {
-    const entries = ctx.sessionManager.buildContextEntries?.() ?? [];
-    let count = 0;
-    for (const entry of entries) {
-      if (Array.isArray(entry.messages)) count += countImagesInMessages(entry.messages);
-      else if (entry.message) count += countImagesInMessages([entry.message]);
-    }
-    return count;
+    const messages = ctx.sessionManager.buildSessionProjection?.()?.messages ?? [];
+    if (images) return images.effectiveImageCount(messages);
+    return countImagesInMessages(messages);
   } catch {
     return 0;
   }
@@ -182,7 +179,7 @@ function renderContextBar(
   return out;
 }
 
-export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
+export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig, images?: ImageTransform) {
   let turnUsages: UsageLike[] = [];
   let totalPrefillSeconds = 0;
   let totalDecodeSeconds = 0;
@@ -227,7 +224,7 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
       context?.tokens != null
         ? `${formatTokens(context.tokens)} / ${formatTokens(context.contextWindow)} (${formatPercent(context.percent ?? 0)})`
         : "n/a";
-    const images = countImagesInContext(ctx);
+    const imageCount = countImagesInContext(ctx, images);
     const model = ctx.model ? `${ctx.model.id} · ${ctx.thinkingLevel ?? "?"}` : "n/a";
     const avgTtft = ttftSamples > 0 ? totalTtftMs / ttftSamples : 0;
     const goal = latestGoal(ctx);
@@ -246,7 +243,7 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
         " ".repeat(10) + renderContextBar(context.tokens, context.contextWindow, reserveTokens, CONTEXT_BAR_WIDTH, (name, text) => theme.fg(name, text)),
       );
     }
-    lines.push(label("Images") + value(`${images} / ${config.images.budget}`));
+    lines.push(label("Images") + value(`${imageCount} / ${config.images.budget}`));
     lines.push(label("Turns") + value(String(usage.turns)));
     lines.push(
       label("Tokens") + value(`input ${formatTokens(usage.input)} · output ${formatTokens(usage.output)}`),
@@ -558,14 +555,14 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
       }
       const { usage, cacheHitPct, ppSpeed, tgSpeed } = totals();
       const context = ctx.getContextUsage?.();
-      const images = countImagesInContext(ctx);
+      const imageCount = countImagesInContext(ctx, images);
       const avgTtft = ttftSamples > 0 ? totalTtftMs / ttftSamples : 0;
       const lines: string[] = [
         "Session metrics",
         context?.tokens != null
           ? `Context: ${context.tokens.toLocaleString()} / ${context.contextWindow.toLocaleString()} tokens (${formatPercent(context.percent ?? 0)})`
           : "Context: unknown",
-        `Images in context: ${images} / ${config.images.budget}`,
+        `Images in context: ${imageCount} / ${config.images.budget}`,
         `Turns: ${usage.turns}`,
         `Tokens: input ${usage.input.toLocaleString()} | output ${usage.output.toLocaleString()} | cacheRead ${usage.cacheRead.toLocaleString()} | cacheWrite ${usage.cacheWrite.toLocaleString()} | reasoning ${usage.reasoning.toLocaleString()} | total ${usage.totalTokens.toLocaleString()}`,
         `Cache hit: ${formatPercent(cacheHitPct)}`,
