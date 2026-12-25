@@ -50,6 +50,15 @@ export interface HarnessConfig {
     llmModel: string;
     llmMaxTokens: number;
     llmTimeoutMs: number;
+    thinkingLoop: {
+      enabled: boolean;
+      sampleEveryChars: number;
+      windowWords: number;
+      ngramSize: number;
+      threshold: number;
+      sustainedSamples: number;
+      cooldownSamples: number;
+    };
   };
   compaction: {
     methodOrder: string[];
@@ -109,6 +118,15 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     llmModel: "tirith/deepseek-v4.1-flash-400k",
     llmMaxTokens: 600,
     llmTimeoutMs: 20000,
+    thinkingLoop: {
+      enabled: true,
+      sampleEveryChars: 800,
+      windowWords: 400,
+      ngramSize: 4,
+      threshold: 0.5,
+      sustainedSamples: 3,
+      cooldownSamples: 20,
+    },
   },
   compaction: {
     methodOrder: ["handoff", "soft"],

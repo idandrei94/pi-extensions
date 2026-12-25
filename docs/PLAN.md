@@ -52,6 +52,11 @@ Delivered deviations from the original module split:
   runs a 400k thinking-off LLM review above the threshold or every few rounds,
   and sends a steer user-message nudge with a brief summary and the looping
   topic. It keeps nudging with a cooldown and never pauses the goal.
+- A streaming thinking-loop analyzer was added after the step-based guard missed
+  a single-turn thinking doom loop: it samples `thinking_delta` every ~200
+  tokens, scores 4-gram/6-gram repeat rate and vocabulary variety over the last
+  400 words, and sends a steer nudge when the loop likelihood stays above the
+  threshold for 3 consecutive samples.
 - Pi 1.11.0 is installed globally on this machine (`npm install -g
   @earendil-works/pi-coding-agent@1.11.0`).
 

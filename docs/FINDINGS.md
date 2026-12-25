@@ -408,3 +408,48 @@ Facts verified while adding `/btw`:
   as the main session, `model: "ds41-flash"`, `temperature: 0.6`, `top_k: 40`,
   `thinking: { type: "disabled" }`, the question as the last user message, and
   no session entries added.
+
+## Thinking-loop guard (Pi 1.11.0)
+
+Facts from the AE2 session
+`~/.pi/agent/sessions/--D--projects-ai-ae2--/2026-12-25T13-19-10-462Z_01a2ad5a-fa7d-71d0-8603-e9fce7118005.jsonl`
+and the Pi extension API:
+
+- The step-based loop guard missed a thinking doom loop. The session had 130
+  assistant steps with tool calls, goal `rounds` stayed 0 the whole time, and
+  the goal was paused by the user at 387,855 tokens.
+- Only 2 LLM reviews ran (steps 24 and 34) and no nudge was ever sent. Static
+  suspicion during the loop window was 0.257; the session max was 0.526, never
+  during the loop.
+- The actual loop was an 83,483-char / 16,057-word thinking block in one
+  assistant message (jsonl line 404), with 4-gram repeat rate 0.979 and usage
+  all zeros (the message was aborted). `extractSteps` skipped it entirely
+  because it had no tool calls, so the step-based signals never saw it.
+- The round-based backstop never fired: `advanceGoalRound` only runs in the
+  continuation timer after `agent_settled`, and the agent ran one continuous
+  turn until the user stopped it.
+- `\brm\s` in `WRITE_RE` matches `docker run --rm`, so read-only docker
+  inspection commands were classified as `write` = progress, resetting
+  `stepsSinceProgress`.
+- Cooldown swallowed the second peak: reviews fired at steps 24 and 34,
+  suspicion crossed 0.5 again at steps 35–36, but `cooldownSteps: 10` blocked a
+  review until step 44, by which time suspicion had dropped to ~0.47.
+- Streaming thinking is available to extensions: `message_update` carries
+  `assistantMessageEvent`, and the OpenAI-compatible adapter emits
+  `thinking_delta` (`packages/ai/src/api/openai-completions.ts:530`), forwarded
+  at `packages/coding-agent/src/core/agent-session.ts:1447-1453`.
+  `metrics.ts:465` already listens to this event.
+- `pi.sendUserMessage(content, { deliverAs: "steer" })` works while the agent
+  is streaming (`packages/coding-agent/src/core/extensions/types.ts:1824`).
+- Measured on the session's step-based thinking (30,265 words, 400-word
+  samples at stride 100): 4-gram repeat rate separates the loop window
+  (0.32–0.44) from the baseline (mostly < 0.15). MATTR-50 is weak (loop
+  0.55–0.61 vs baseline 0.60–0.70). Sentence duplicate rate and new-word rate
+  were useless (0 and ~0).
+- Replaying the real 83k-char block through `appendThinking` fires at char
+  3,600 (~4% in) with `loopLikelihood 0.94` and top phrase `"let me check the"`
+  (11x).
+- With `threshold 0.5` and `sustainedSamples 3`, the session produces two
+  firing runs: samples 242–247 (steps 96–97) and 296–301 (steps 124–128). Both
+  were genuine dithering passages. Cooldown 20 samples still allows the second
+  to fire (gap 49 samples).

@@ -23,6 +23,7 @@ models.
 | `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status. |
 | `extensions/pi-harness/src/loop-guard.ts` | Loop detection during active goals: static signals plus a 400k thinking-off LLM review, then a steer nudge user message. |
 | `extensions/pi-harness/src/loop-guard-core.ts` | Pure loop-guard logic: step extraction, static signals, suspicion score, review prompt, verdict parsing, nudge text. |
+| `extensions/pi-harness/src/thinking-loop-core.ts` | Pure streaming-thinking analyzer: n-gram repeat rate, vocabulary variety, loop likelihood, nudge text. |
 | `extensions/pi-harness/src/metrics.ts` | Session/turn tokens, cache hit %, PP/TG speeds, context usage, image count, subagent usage, `/metrics`. |
 | `extensions/pi-harness/src/images.ts` | Image count budget (default 32), cache-aware stepped eviction, DeepSeek grid preprocessing, image-error compaction. |
 | `extensions/pi-harness/src/image-paste.ts` | Clipboard image paste: attaches the image to the prompt (no temp path), renders a half-block preview above the editor. |
@@ -115,6 +116,15 @@ models.
   (`pi.sendUserMessage`) with the nudge text, the summary, and the topic; it
   steers mid-round when the agent is running. It keeps nudging (cooldown
   `cooldownSteps`, default 10) and never pauses the goal automatically.
+- **Thinking loop guard:** while a goal is active, the harness also samples the
+  streaming thinking text on `message_update` (`thinking_delta`). Every
+  `harness.loopGuard.thinkingLoop.sampleEveryChars` (default 800, ~200 tokens)
+  it scores the last `windowWords` (default 400) words: 4-gram and 6-gram
+  repeat rate plus moving-average type-token ratio, combined into a 0-1 loop
+  likelihood. When `sustainedSamples` (default 3) consecutive samples exceed
+  `threshold` (default 0.5), it sends a steer nudge quoting the most repeated
+  phrase, then waits `cooldownSamples` (default 20) before nudging again. This
+  catches loops inside a single turn with no tool calls or rounds involved.
 - **Fork/rewind:** `/fork-at` lists user messages and assistant turns and forks
   before/at the selected point; `/rewind` navigates the tree and restores user
   text to the editor.

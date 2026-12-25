@@ -369,3 +369,30 @@
   - Overlays have no layout height, so the view scrolls a manual window of the
     markdown body instead of using `ScrollView`.
   - Usage from `/btw` is not counted in `/metrics` or session totals.
+
+## ADR-026: Streaming thinking-loop analyzer for active goals
+
+- **Status:** accepted
+- **Context:** ADR-024's step-based guard missed a real thinking doom loop in
+  the AE2 session. The loop was an 83k-char thinking block with no tool calls,
+  so `extractSteps` skipped it; the round-based backstop never fired because
+  the agent ran one continuous turn (rounds stayed 0); and the static
+  threshold of 0.5 was never reached during the loop. The LLM reviewer was
+  never asked.
+- **Decision:** add a non-LLM streaming analyzer that samples
+  `thinking_delta` on `message_update`. Every `sampleEveryChars` (default 800,
+  ~200 tokens) it scores the last `windowWords` (default 400) words: 4-gram and
+  6-gram repeat rate plus moving-average type-token ratio, combined into a 0–1
+  loop likelihood. When `sustainedSamples` (default 3) consecutive samples
+  exceed `threshold` (default 0.5), send a steer nudge quoting the most
+  repeated phrase, then wait `cooldownSamples` (default 20). Reset the buffer
+  on `agent_start` and session events. Keep it goal-scoped, thinking-only, and
+  separate from the step-based guard.
+- **Consequences:**
+  - Catches loops inside a single turn with no tool calls or rounds involved.
+  - No LLM cost; per-delta work is one buffer append, analysis runs only every
+    `sampleEveryChars`.
+  - Thresholds are calibrated on one session and may need tuning.
+  - Code-heavy or non-English thinking shifts word statistics.
+  - The nudge is a steer message, so it changes the conversation prefix and
+    invalidates the prompt cache from that point.

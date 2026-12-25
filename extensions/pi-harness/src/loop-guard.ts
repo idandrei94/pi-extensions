@@ -14,6 +14,12 @@ import {
   type LoopVerdict,
   type StepRecord,
 } from "./loop-guard-core.ts";
+import {
+  appendThinking,
+  buildThinkingNudge,
+  createThinkingLoopState,
+  type ThinkingLoopState,
+} from "./thinking-loop-core.ts";
 
 export interface GoalView {
   objective: string;
@@ -42,6 +48,7 @@ export function registerLoopGuard(
 ): LoopGuardController {
   const cfg = config.loopGuard;
   let state: LoopGuardState = createLoopGuardState();
+  let thinkingState: ThinkingLoopState = createThinkingLoopState();
   let stepCounter = 0;
   let reviewInFlight = false;
   let reviewAbort: AbortController | undefined;
@@ -131,6 +138,19 @@ export function registerLoopGuard(
     sendNudge(ctx, buildNeedsUserNudge());
   };
 
+  // Mid-generation check on streaming thinking. Catches loops inside a single
+  // turn, even when no tool calls or rounds are involved.
+  pi.on("message_update", async (event, ctx) => {
+    const goal = activeGoal();
+    if (!goal) return;
+    const delta = event.assistantMessageEvent;
+    if (delta?.type !== "thinking_delta") return;
+    const result = appendThinking(thinkingState, delta.delta ?? "", cfg.thinkingLoop);
+    thinkingState = result.state;
+    if (!result.fire || !result.sample) return;
+    sendNudge(ctx, buildThinkingNudge(result.sample, goal.objective));
+  });
+
   // Mid-round check on each assistant step that made tool calls.
   pi.on("message_end", async (event, ctx) => {
     const goal = activeGoal();
@@ -211,12 +231,16 @@ export function registerLoopGuard(
 
   const reset = () => {
     state = createLoopGuardState();
+    thinkingState = createThinkingLoopState();
     stepCounter = 0;
     reviewInFlight = false;
     reviewAbort?.abort();
     reviewAbort = undefined;
   };
 
+  pi.on("agent_start", async () => {
+    thinkingState = createThinkingLoopState();
+  });
   pi.on("session_start", async () => reset());
   pi.on("session_tree", async () => reset());
   pi.on("session_shutdown", async () => {
