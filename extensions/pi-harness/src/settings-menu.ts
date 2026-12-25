@@ -17,6 +17,7 @@ import {
   type SettingItem,
 } from "@earendil-works/pi-tui";
 import { DEFAULT_CONFIG, type HarnessConfig } from "./config.ts";
+import { addPendingImage, pendingImageIds, pendingPreviewLines, readClipboardImage, syncPendingImages, tokenFor } from "./image-paste.ts";
 import { addHistoryEntry, extractHistoryFromSession, loadHistory, saveHistory, setHistoryAgentDir } from "./prompt-history.ts";
 import { wrapSubmit } from "./submit-intercept.ts";
 
@@ -717,6 +718,9 @@ class HarnessEditor extends CustomEditor {
   private builtInSubmit?: ((text: string) => void) | undefined;
   private readonly openSettings: () => void;
   private readonly getCommandNames: () => string[];
+  private readonly ctx: any;
+  private lastPreviewKey = "";
+  private submitting = false;
 
   constructor(
     tui: any,
@@ -724,10 +728,17 @@ class HarnessEditor extends CustomEditor {
     keybindings: any,
     openSettings: () => void,
     getCommandNames: () => string[],
+    ctx: any,
   ) {
     super(tui, theme, keybindings);
     this.openSettings = openSettings;
     this.getCommandNames = getCommandNames;
+    this.ctx = ctx;
+    // Take over clipboard image paste: attach the image to the prompt instead
+    // of inserting a temp file path, and show a tiny preview above the editor.
+    this.onPasteImage = () => {
+      void this.handleImagePaste();
+    };
     // Editor declares onSubmit as a class field, which would shadow a
     // prototype accessor. Define the accessor on the instance so Pi's
     // `newEditor.onSubmit = builtInHandler` assignment is intercepted.
@@ -792,7 +803,33 @@ class HarnessEditor extends CustomEditor {
     return this.getCommandNames().includes(name);
   }
 
+  private async handleImagePaste(): Promise<void> {
+    const image = await readClipboardImage();
+    if (!image) return;
+    const entry = addPendingImage(image);
+    this.insertTextAtCursor?.(tokenFor(entry.id));
+    this.updatePreview();
+  }
+
+  private updatePreview(): void {
+    // On submit the editor clears its text before the input hook runs, so do
+    // not drop pending images here; the hook clears them after attaching.
+    if (!this.submitting) syncPendingImages(this.getText());
+    const key = pendingImageIds().join(",");
+    if (key === this.lastPreviewKey) return;
+    this.lastPreviewKey = key;
+    if (!this.ctx?.hasUI) return;
+    const lines = pendingPreviewLines();
+    this.ctx.ui.setWidget("image-preview", lines.length ? lines : undefined, { placement: "aboveEditor" });
+  }
+
   handleInput(data: string): void {
+    // Windows Terminal sends an empty bracketed paste for ctrl+v when the
+    // clipboard holds an image (not text). Treat that as a clipboard image paste.
+    if (data === "\x1b[200~\x1b[201~") {
+      void this.handleImagePaste();
+      return;
+    }
     // Record commands and bash commands before Pi clears the editor or runs
     // its own submit handler. Pi's built-in submit path does not add these to
     // editor history.
@@ -804,7 +841,10 @@ class HarnessEditor extends CustomEditor {
         this.recordHistory(text);
       }
     }
+    if (isSubmit) this.submitting = true;
     super.handleInput(data);
+    this.updatePreview();
+    if (isSubmit) this.submitting = false;
   }
 }
 
@@ -934,6 +974,7 @@ export function registerSettingsMenu(pi: ExtensionAPI, _config: HarnessConfig) {
           if (result.changed) await reloadHarness(pi, ctx);
         },
         () => pi.getCommands().map((command) => command.name),
+        ctx,
       );
       seedHistory(ctx);
       return currentEditor;

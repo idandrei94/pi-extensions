@@ -305,6 +305,8 @@ Facts verified while implementing and testing `extensions/pi-harness`:
   (`tokens_per_second`, `seconds`, `prefill_seconds`, `time_to_first_token`),
   visible through `provider_stream_event`. PP speed uses uncached input /
   prefill seconds; TG speed uses `tokens_per_second` (or output / decode time).
+  Overall PP/TG average only turns that have timing data, so historical turns
+  loaded by `reconstruct()` without telemetry do not inflate the averages.
 - **Per-workspace history:** Pi's default session dir is
   `~/.pi/agent/sessions/--<encoded-cwd>--/`; verified with a persisted RPC
   session.

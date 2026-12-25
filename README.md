@@ -23,6 +23,7 @@ models.
 | `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status. |
 | `extensions/pi-harness/src/metrics.ts` | Session/turn tokens, cache hit %, PP/TG speeds, context usage, image count, subagent usage, `/metrics`. |
 | `extensions/pi-harness/src/images.ts` | Image count budget (default 32), cache-aware stepped eviction, DeepSeek grid preprocessing, image-error compaction. |
+| `extensions/pi-harness/src/image-paste.ts` | Clipboard image paste: attaches the image to the prompt (no temp path), renders a half-block preview above the editor. |
 | `extensions/pi-harness/src/compaction.ts` | Handoff/soft compaction with goal objective preservation and image-error trigger exclusion. |
 | `extensions/pi-harness/src/fork.ts` | `/fork-at` from any user/assistant entry and `/rewind`. |
 | `extensions/pi-harness/src/question.ts` | `question` clarification tool with options and free-form answers. |
@@ -32,6 +33,7 @@ models.
 | `config/SYSTEM.md` | Light, unopinionated system prompt replacing Pi's default preamble. |
 | `config/AGENTS.md` | Fallback global instructions; install copies `~/.config/opencode/AGENTS.md` when present. |
 | `agents/` | User-level agents: `task`, `explore`, `general`, `reviewer`, `implementer`. |
+| `themes/` | Pi theme JSON. `themes/forest.json` is a dark green theme centered on `#0f5930`, built from Refactoring UI palette 20. Install copies it to `~/.pi/agent/themes/`. |
 | `skills/` | Pi-ready skills: flattened workspace skills plus `skills/strixfold/`, with OpenCode "Skill tool" wording already rewritten to Pi's read-the-SKILL.md flow. Copy verbatim to `~/.pi/agent/skills/`. Install can also sync from `D:\projects\ai\omp\.opencode\skills` (transformed on install). |
 | `scripts/install.mjs` | Installs the bundle into `~/.pi/agent` (or `--agent-dir`). |
 | `scripts/pi-harness.ps1` | Optional Windows launcher that exports the private CA env vars. |
@@ -49,6 +51,10 @@ models.
   require `harness.subagents.allowProjectAgents` and project trust. Subagent
   children run on `deepseek-v4.1-flash-400k` with thinking high; `implementer`
   runs thinking off. Recursion depth is 1 (child does not register `task`).
+- **Theme:** `themes/forest.json` is a dark green theme centered on `#0f5930`,
+  built from the Refactoring UI palette 20 (green, cool-grey, light-blue,
+  purple, red, yellow). `settings.json` sets `"theme": "forest"`. Install
+  copies the theme to `~/.pi/agent/themes/`.
 - **Prompt caching:** stable system prompt/tools/thinking, no `tool_choice`,
   exact-prefix-friendly image eviction memory, cache-aware DeepSeek image
   preprocessing, and compaction that keeps recent tokens and preserves facts.
@@ -64,13 +70,20 @@ models.
   `~/.pi/agent/prompt-history.json` (last 100 unique entries, newest first) and
   is seeded from the current session's user messages and bash executions.
 - **Analytics:** a right-side TUI overlay panel (non-capturing, shown when the
-  terminal is at least 130x24) with verbose session/turn metrics: model,
-  context usage, image count, tokens, cache hit %, overall and per-turn PP/TG
-  speeds, TTFT, wall time, subagent usage, and goal status. Labels use words
-  (`input`, `output`, `cache read`, `cache write`) instead of arrows/R/W.
-  `ctrl+alt+a` toggles the panel; the shortcut is shown in the footer.
-  `/metrics` also toggles it; in RPC mode `/metrics` shows the report widget.
-  The old `metrics` / `metrics-turn` footer statuses are removed.
+  terminal is at least 130x24) with a thin solid gray block border and verbose
+  session/turn metrics: model, context usage with a fill bar and a marker at
+  the compaction threshold, image count, tokens, cache hit %, overall and
+  per-turn PP/TG speeds, TTFT, wall time, subagent usage, and goal status.
+  Labels use words (`input`, `output`, `cache read`, `cache write`) instead of
+  arrows/R/W. `ctrl+alt+a` toggles the panel; the shortcut is shown in the
+  footer. `/metrics` also toggles it; in RPC mode `/metrics` shows the report
+  widget. The old `metrics` / `metrics-turn` footer statuses are removed.
+- **Clipboard image paste:** `ctrl+v` / `alt+v` reads the clipboard image and
+  attaches it to the prompt as an image block instead of inserting a temp file
+  path. The editor shows a `[Image #N]` token and a half-block thumbnail
+  preview above the editor; the `input` hook swaps the token for the image on
+  submit. BMP clipboard data is converted to PNG with Photon. Ctrl+V works even
+  when Windows Terminal sends an empty bracketed paste.
 - **Images:** context keeps at most `harness.images.budget` (default 32) images.
   When over budget, oldest images are evicted in steps (default 25% of budget)
   and stay dropped until compaction/tree change. Images are resized to the
@@ -150,7 +163,7 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (34 tests)
+npm test                 # unit tests (40 tests)
 npm run test:mock        # mock OpenAI server scenarios
 node tests/settings-menu.mjs  # /settings menu persistence + reload (RPC fallback)
 npm run test:live        # live StrixFold scenarios (requires Pi CLI + StrixFold)

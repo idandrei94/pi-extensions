@@ -4,6 +4,7 @@ import { registerCompaction } from "./src/compaction.ts";
 import { loadConfig } from "./src/config.ts";
 import { registerFork } from "./src/fork.ts";
 import { registerGoal } from "./src/goal.ts";
+import { registerImagePaste } from "./src/image-paste.ts";
 import { registerImages } from "./src/images.ts";
 import { registerMetrics } from "./src/metrics.ts";
 import { registerPrompt } from "./src/prompt.ts";
@@ -27,6 +28,7 @@ export default function piHarness(pi: ExtensionAPI) {
   registerGoal(pi, config);
   registerMetrics(pi, config);
   registerImages(pi, config);
+  registerImagePaste(pi);
   registerCompaction(pi, config);
   registerFork(pi);
   registerSettingsMenu(pi, config);

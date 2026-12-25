@@ -260,3 +260,40 @@
   - Pi's built-in footer is left uncluttered except for the shortcut hint.
   - The panel does not capture keyboard focus, so the editor remains usable.
   - On narrow terminals the panel is hidden automatically.
+
+## ADR-021: Forest theme centered on #0f5930
+
+- **Status:** accepted
+- **Context:** The user wants a greenish Pi theme centered on the dark forest
+  green `#0f5930`.
+- **Decision:** ship `themes/forest.json` (dark appearance), built from the
+  Refactoring UI palette 20 (green, cool-grey, light-blue, purple, red,
+  yellow), with `#0f5930` as the user message / selection background and the
+  green scale for accents, borders, and thinking levels. Set `"theme":
+  "forest"` in `config/settings.json`; the installer copies `themes/*.json` to
+  `~/.pi/agent/themes/`.
+- **Consequences:**
+  - Pi loads the theme from the user themes directory.
+  - The theme is a plain JSON file, so it can be edited without touching code.
+
+## ADR-022: Clipboard image paste attaches the image with a thumbnail preview
+
+- **Status:** accepted
+- **Context:** Pi's built-in clipboard paste writes the image to a temp file and
+  inserts the path as text. The user wants `ctrl+v` to attach the image directly
+  and show a tiny preview, like OpenCode.
+- **Decision:** override `onPasteImage` on the harness editor. Read the clipboard
+  image via `getNativeClipboard()`, convert BMP to PNG with Photon, store it as
+  a pending image, insert a `[Image #N]` token, and render a 48-col half-block
+  truecolor thumbnail above the editor via `ctx.ui.setWidget`. An `input` hook
+  swaps tokens for image blocks on submit and clears the preview. An empty
+  bracketed paste (`\x1b[200~\x1b[201~`, what Windows Terminal sends for Ctrl+V
+  with an image on the clipboard) also triggers the paste. The editor clears
+  its text on submit before the `input` hook runs, so pending images are not
+  synced while submitting.
+- **Consequences:**
+  - Pasting attaches the image instead of a temp path.
+  - The preview works in truecolor terminals without image protocols (Windows
+    Terminal).
+  - Photon is loaded via `createRequire(process.argv[1])` because extensions
+    cannot resolve Pi's nested dependencies directly.

@@ -38,6 +38,11 @@ Delivered deviations from the original module split:
   previous prompts (including slash and `!` bash commands), persisted across
   sessions in `~/.pi/agent/prompt-history.json` (last 100 unique entries) and
   seeded from the current session.
+- A forest theme (`themes/forest.json`) was added after the initial plan,
+  centered on `#0f5930` and built from Refactoring UI palette 20.
+- Clipboard image paste was added after the initial plan: `ctrl+v` / `alt+v`
+  attaches the clipboard image to the prompt, shows a half-block preview above
+  the editor, and swaps `[Image #N]` tokens for image blocks on submit.
 - Pi 1.11.0 is installed globally on this machine (`npm install -g
   @earendil-works/pi-coding-agent@1.11.0`).
 

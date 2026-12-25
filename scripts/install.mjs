@@ -167,6 +167,20 @@ if (fs.existsSync(agentsSource)) {
 }
 console.log(`  agents: ${agentCount} files`);
 
+// 2b. Themes
+const themesSource = path.join(repoRoot, "themes");
+const themesDest = path.join(agentDir, "themes");
+fs.mkdirSync(themesDest, { recursive: true });
+let themeCount = 0;
+if (fs.existsSync(themesSource)) {
+  for (const file of fs.readdirSync(themesSource)) {
+    if (!file.endsWith(".json")) continue;
+    copyFile(path.join(themesSource, file), path.join(themesDest, file));
+    themeCount++;
+  }
+}
+console.log(`  themes: ${themeCount} files`);
+
 // 3. Skills (repo bundle first, then optional workspace sync source)
 const workspaceSkills = "D:\\projects\\ai\\omp\\.opencode\\skills";
 const extraSkillsSource =

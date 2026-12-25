@@ -2,6 +2,7 @@
   "defaultProvider": "tirith",
   "defaultModel": "deepseek-v4.1-flash",
   "defaultThinkingLevel": "high",
+  "theme": "forest",
   "enabledModels": ["tirith/*"],
   "defaultProjectTrust": "never",
   "defaultTools": ["read", "bash", "edit", "write", "grep", "find", "ls"],

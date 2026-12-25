@@ -30,8 +30,10 @@ interface SubagentTotals {
 
 class AnalyticsPanel implements Component {
   private readonly box: Box;
+  private readonly theme: any;
 
   constructor(theme: any) {
+    this.theme = theme;
     this.box = new Box(1, 1, (text: string) => theme.bg("customMessageBg", text));
   }
 
@@ -42,7 +44,13 @@ class AnalyticsPanel implements Component {
   }
 
   render(width: number): string[] {
-    return this.box.render(width);
+    const innerWidth = Math.max(1, width - 2);
+    const lines = this.box.render(innerWidth);
+    const border = (text: string) => this.theme.fg("dim", text);
+    const top = border("█".repeat(width));
+    const bottom = border("█".repeat(width));
+    const body = lines.map((line) => border("█") + line + border("█"));
+    return [top, ...body, bottom];
   }
 
   invalidate(): void {
@@ -134,10 +142,52 @@ function latestGoal(ctx: any): any {
   return goal;
 }
 
+const CONTEXT_BAR_WIDTH = 36;
+const DEFAULT_COMPACTION_RESERVE_TOKENS = 16384;
+
+/** Resolve the compaction reserve for the active model: model override, then global, then Pi default. */
+function resolveReserveTokens(pi: ExtensionAPI, model: any): number {
+  try {
+    const settings = pi.getSettings?.() as any;
+    const compaction = settings?.compaction;
+    if (!compaction) return DEFAULT_COMPACTION_RESERVE_TOKENS;
+    const key = model?.provider && model?.id ? `${model.provider}/${model.id}` : undefined;
+    const override = key ? compaction.modelOverrides?.[key] : undefined;
+    if (typeof override?.reserveTokens === "number") return override.reserveTokens;
+    if (typeof compaction.reserveTokens === "number") return compaction.reserveTokens;
+    return DEFAULT_COMPACTION_RESERVE_TOKENS;
+  } catch {
+    return DEFAULT_COMPACTION_RESERVE_TOKENS;
+  }
+}
+
+/** Render a context fill bar with a marker at the compaction threshold. */
+function renderContextBar(
+  tokens: number,
+  contextWindow: number,
+  reserveTokens: number,
+  width: number,
+  color: (name: string, text: string) => string,
+): string {
+  const ratio = Math.min(1, Math.max(0, tokens / contextWindow));
+  const filled = Math.min(width, Math.max(0, Math.round(ratio * width)));
+  const markerRatio = Math.min(1, Math.max(0, (contextWindow - reserveTokens) / contextWindow));
+  const marker = Math.min(width - 1, Math.max(0, Math.round(markerRatio * width)));
+  let out = "";
+  for (let i = 0; i < width; i++) {
+    if (i === marker) out += color("warning", "│");
+    else if (i < filled) out += color("accent", "█");
+    else out += color("dim", "░");
+  }
+  return out;
+}
+
 export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
   let turnUsages: UsageLike[] = [];
   let totalPrefillSeconds = 0;
   let totalDecodeSeconds = 0;
+  let speedInputTokens = 0;
+  let speedOutputTokens = 0;
   let totalTtftMs = 0;
   let ttftSamples = 0;
   let lastTurn: TurnMetrics | undefined;
@@ -163,8 +213,10 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
   const totals = () => {
     const usage = aggregateUsage(turnUsages);
     const cacheHitPct = cacheHitPercent(usage.cacheRead, usage.input, usage.cacheWrite);
-    const ppSpeed = totalPrefillSeconds > 0 ? usage.input / totalPrefillSeconds : 0;
-    const tgSpeed = totalDecodeSeconds > 0 ? usage.output / totalDecodeSeconds : 0;
+    // Only turns with real timing data contribute to the speed averages, so
+    // historical turns loaded without telemetry do not inflate PP/TG.
+    const ppSpeed = totalPrefillSeconds > 0 ? speedInputTokens / totalPrefillSeconds : 0;
+    const tgSpeed = totalDecodeSeconds > 0 ? speedOutputTokens / totalDecodeSeconds : 0;
     return { usage, cacheHitPct, ppSpeed, tgSpeed };
   };
 
@@ -188,6 +240,12 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
     lines.push(theme.bold(accent("Analytics")));
     lines.push(label("Model") + value(model));
     lines.push(label("Context") + value(contextText));
+    if (context?.tokens != null && context.contextWindow > 0) {
+      const reserveTokens = resolveReserveTokens(pi, ctx.model);
+      lines.push(
+        " ".repeat(10) + renderContextBar(context.tokens, context.contextWindow, reserveTokens, CONTEXT_BAR_WIDTH, (name, text) => theme.fg(name, text)),
+      );
+    }
     lines.push(label("Images") + value(`${images} / ${config.images.budget}`));
     lines.push(label("Turns") + value(String(usage.turns)));
     lines.push(
@@ -318,6 +376,8 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
     turnUsages = [];
     totalPrefillSeconds = 0;
     totalDecodeSeconds = 0;
+    speedInputTokens = 0;
+    speedOutputTokens = 0;
     totalTtftMs = 0;
     ttftSamples = 0;
     lastTurn = undefined;
@@ -420,8 +480,14 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig) {
     const speed = computeSpeeds({ usage, telemetry: currentTelemetry, wallMs, ttftMs });
 
     turnUsages.push(usage);
-    if (speed.ppSpeed > 0 && usage.input > 0) totalPrefillSeconds += usage.input / speed.ppSpeed;
-    if (speed.tgSpeed > 0 && usage.output > 0) totalDecodeSeconds += usage.output / speed.tgSpeed;
+    if (speed.ppSpeed > 0 && usage.input > 0) {
+      totalPrefillSeconds += usage.input / speed.ppSpeed;
+      speedInputTokens += usage.input;
+    }
+    if (speed.tgSpeed > 0 && usage.output > 0) {
+      totalDecodeSeconds += usage.output / speed.tgSpeed;
+      speedOutputTokens += usage.output;
+    }
     if (speed.ttftMs > 0) {
       totalTtftMs += speed.ttftMs;
       ttftSamples++;
