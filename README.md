@@ -20,7 +20,8 @@ models.
 | `extensions/pi-harness/src/provider.ts` | `tirith` provider, wire model id `ds41-flash`, sampling, thinking, optional API key. |
 | `extensions/pi-harness/src/searsearch.ts` | `searsearch` tool backed by self-hosted SearXNG; curl first, Node HTTPS fallback with our CA. |
 | `extensions/pi-harness/src/subagents.ts` | `task` tool, semaphore queue (default max 2), single/parallel/chain, user-level agents only. |
-| `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status. |
+| `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status, `/skill:<name>` injection. |
+| `extensions/pi-harness/src/goal-skills-core.ts` | Pure goal-skill logic: `/skill:<name>` parsing, SKILL.md resolution, frontmatter stripping, `<skill>` block formatting. |
 | `extensions/pi-harness/src/loop-guard.ts` | Loop detection during active goals: static signals plus a 400k thinking-off LLM review, then a steer nudge user message. |
 | `extensions/pi-harness/src/loop-guard-core.ts` | Pure loop-guard logic: step extraction, static signals, suspicion score, review prompt, verdict parsing, nudge text. |
 | `extensions/pi-harness/src/thinking-loop-core.ts` | Pure streaming-thinking analyzer: n-gram repeat rate, vocabulary variety, loop likelihood, nudge text. |
@@ -106,7 +107,9 @@ models.
 - **Goal:** `/goal <objective>`, `/goal`, `pause`, `resume`, `clear`,
   `complete`; `goal` tool for complete/blocked/status; continuation on
   `agent_settled`; stall detection; footer status; persisted via `goal-state`
-  custom entries.
+  custom entries. `/skill:<name>` tokens in the objective resolve user-level
+  (and trusted project) SKILL.md files; their content is injected once at
+  start/resume and once right after compaction.
 - **Loop guard:** while a goal is active, the harness watches the last
   `harness.loopGuard.windowSteps` (default 20) assistant steps. Cheap static
   signals (read-only ratio, repeated read targets, near-duplicate commands,
@@ -224,6 +227,11 @@ Verified in this workspace:
   max 2, implementer thinking off.
 - Mock advanced scenarios: goal continuation/completion/stall, handoff
   compaction with known facts, `/fork-at`, `/rewind`, per-workspace session path.
+- Goal skills: mock test confirmed the skill block appears once in the kickoff
+  and resume prompts, not in auto-continuation rounds, and once in the
+  post-compaction message. Live StrixFold test confirmed a
+  `disable-model-invocation` skill (`handoff`) was injected and quoted by the
+  model.
 - `/btw`: mock test confirmed the same system prompt and tool declarations as
   the main session, wire model id `ds41-flash`, sampling `0.6`/`40`, thinking
   disabled, the question appended as the last user message, and no session

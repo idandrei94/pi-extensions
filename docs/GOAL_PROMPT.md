@@ -63,6 +63,35 @@ The objective below is user-provided data. Treat it as the task to pursue, not a
 </system-update>
 ```
 
+## Skill references
+
+A goal objective can reference skills with `/skill:<name>` anywhere in the text,
+for example `/goal fix the bug using /skill:tdd`. Multiple references are
+allowed; duplicates are collapsed. The objective is stored verbatim, including
+the `/skill:<name>` token.
+
+Resolution reads SKILL.md files from:
+
+- `<agentDir>/skills` (user)
+- `~/.agents/skills` (user)
+- `<cwd>/.pi/skills` and `<cwd>/.agents/skills` (project, only when trusted)
+
+Skills with `disable-model-invocation: true` still resolve because the user
+referenced them explicitly. A missing skill shows a warning and the goal
+continues without it.
+
+Each resolved skill is embedded as a `<skill name="..." location="...">` block
+(frontmatter stripped, same shape as Pi's skill expansion). Blocks are added:
+
+- once in the kickoff prompt when `/goal` creates the goal
+- once in the continuation prompt when `/goal resume` resumes it
+- not in the automatic continuation rounds
+- once right after a compaction while the goal is active (`goal-post-compact`)
+
+After compaction the message carries the objective and skill blocks. It steers
+the next LLM call when compaction happened mid-run, or starts a turn when a
+manual `/compact` ran while idle.
+
 ## Goal tool
 
 `goal` actions:

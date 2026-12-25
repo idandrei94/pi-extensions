@@ -402,3 +402,33 @@
   - Code-heavy or non-English thinking shifts word statistics.
   - The nudge is a steer message, so it changes the conversation prefix and
     invalidates the prompt cache from that point.
+
+## ADR-027: `/skill:<name>` references inside `/goal`
+
+- **Status:** accepted
+- **Context:** Pi expands `/skill:<name>` only when the text starts with it
+  (`agent-session.ts:_expandSkillCommand`). A goal objective that mentions
+  `/skill:tdd` mid-sentence is not expanded, and skills with
+  `disable-model-invocation: true` are not listed in the system prompt's
+  `<available_skills>` block. Goal runs also lose skill content after
+  compaction.
+- **Decision:** parse `/skill:<name>` tokens from the objective, resolve them
+  from user-level skill dirs (`<agentDir>/skills`, `~/.agents/skills`) and
+  trusted project dirs (`<cwd>/.pi/skills`, `<cwd>/.agents/skills`), and embed
+  each SKILL.md body (frontmatter stripped) as a `<skill name="..." location="...">`
+  block. Inject the blocks once in the kickoff prompt (start) and once in the
+  continuation prompt (resume), not in later auto-continuation rounds. After
+  `session_compact` with an active goal, send one `goal-post-compact` message
+  with the objective and skill blocks: `deliverAs: "steer"` when compaction
+  happened mid-run (`ctx.signal` set), or a deferred `triggerTurn: true` when
+  manual compaction ran while idle. Missing skills warn and the goal continues.
+- **Consequences:**
+  - The objective text stays verbatim, including the `/skill:<name>` token.
+  - Skill files are re-read at each injection point, so edits are picked up on
+    resume/compaction.
+  - Project skills stay gated by `ctx.isProjectTrusted()`.
+  - A resume after a start injects the skill blocks again by design; the
+    post-compaction message also repeats the objective that the compaction
+    summary already preserves.
+  - The post-compaction turn changes the conversation prefix and invalidates
+    the prompt cache from that point.

@@ -194,6 +194,8 @@ Approach:
 - Stall detection: if no new tool activity/progress after N continuations,
   pause and report.
 - Footer status via `ctx.ui.setStatus`.
+- `/skill:<name>` tokens in the objective resolve SKILL.md files and inject
+  their content once at start/resume and once right after compaction.
 - Use the detailed prompt template in [`GOAL_PROMPT.md`](GOAL_PROMPT.md).
 
 Verify:

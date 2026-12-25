@@ -192,6 +192,17 @@ Facts:
 - The workspace local `.opencode/skills` contains skills nested under
   `engineering/` and `productivity/`. They need flattening/adaptation for Pi.
   Do not list or document individual skills here; the harness exposes them.
+- Pi expands `/skill:<name>` only when the text starts with it
+  (`agent-session.ts:_expandSkillCommand`). A `/skill:<name>` token in the
+  middle of a goal objective is not expanded by Pi.
+- Skills with `disable-model-invocation: true` are filtered out of the
+  system prompt's `<available_skills>` block (`skills.ts:formatSkillsForPrompt`),
+  so they can only be reached by reading the filesystem or by explicit
+  injection.
+- Pi loads user skills from `<agentDir>/skills` and `~/.agents/skills`, and
+  project skills from `<cwd>/.pi/skills` and `<cwd>/.agents/skills` (trust-gated).
+- Goal skill injection resolves those dirs directly, not the system prompt,
+  so `disable-model-invocation` skills still work when referenced.
 
 ## StrixFold facts (from previous work)
 

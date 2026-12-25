@@ -24,6 +24,9 @@
 - **Continuation**: a hidden prompt sent after a settled run to keep an active
   goal moving.
 - **Stall**: consecutive goal rounds without new tool activity.
+- **Goal skill reference**: a `/skill:<name>` token in a goal objective. The
+  harness resolves the SKILL.md and injects its content once at start/resume
+  and once right after compaction.
 - **Compaction**: replacing older conversation history with a structured
   checkpoint summary to free context.
 - **Handoff**: the primary compaction summary method; a structured document
