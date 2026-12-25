@@ -321,3 +321,52 @@ Facts verified while implementing and testing `extensions/pi-harness`:
 - **Project trust:** `defaultProjectTrust: "never"` blocked a malicious project
   `.pi/extensions` command/tool and project `.pi/settings.json` model override
   in both live and mock tests.
+
+## Paste markers and mouse clicks (Pi 1.11.0)
+
+Facts verified while adding click-to-expand for paste markers:
+
+- Pi's `Editor` (`packages/tui/src/components/editor.ts`) collapses large pastes
+  (> 10 lines or > 1000 chars) into a marker like `[paste #1 +20 lines]` or
+  `[paste #1 1234 chars]` and stores the content in a private `pastes` map
+  (`Map<number, string>`). `getExpandedText()` expands all markers; `submitValue()`
+  expands them on submit.
+- The marker regex is `/\[paste #(\d+)( (\+\d+ lines|\d+ chars))?\]/g`. Markers
+  are merged into atomic grapheme segments only for ids present in `pastes`.
+- `Editor.handleMouse` handles left `click` events: it maps the clicked visual
+  row/column to a logical line and grapheme index and sets the cursor. Because
+  markers are atomic segments, clicking anywhere on a marker snaps the cursor to
+  the marker start. Verified with the real `Editor`: a click on
+  `[paste #1 +12 lines]` set the cursor to column 0.
+- Mouse events reach components only in fullscreen (alt-screen) TUI mode.
+  `TuiMainScreen` (regular mode) has no mouse handling; `tuiMode` defaults to
+  `"fullscreen"` in `settings-defaults.ts`. In fullscreen, `TuiAltScreen`
+  synthesizes a `click` on press+release without movement and dispatches it to
+  the component layout.
+- `Editor.setText()` pushes an undo snapshot and clears `pastes`/`pasteCounter`.
+  The harness editor restores the remaining pastes after calling `setText`, so
+  `ctrl+z` restores the pre-expansion marker and registry.
+
+## Loop guard (Pi 1.11.0)
+
+Facts from the Pi session `2026-12-24T20-36-35-421Z_01a2a9c5-...jsonl` and the
+Pi extension API:
+
+- The ctrl+v image-paste loop (messages 618–700) was 40 read-only `bash` steps
+  alternating Pi and OpenCode source, with 0 edits/tests and the user
+  interrupting at 701. The thumbnail loop (765–775) was 5 read-only steps and
+  the user interrupted at 776. The progressing segment (708–764) had 15 bash,
+  10 edit, and 4 question calls.
+- Running `computeStaticSignals` on the real transcript (window 20) gives:
+  loop 1 `suspicion 0.55`, loop 2 `0.50`, progress `0.25`, progress 2 `0.26`.
+  Threshold 0.5 separates them.
+- `pi.sendUserMessage(content, { deliverAs: "steer" })` sends a real user
+  message and, while streaming, delivers it after the current assistant turn's
+  tool calls, before the next LLM call. When idle, `pi.sendUserMessage(content)`
+  triggers a turn.
+- `ctx.modelRegistry.complete(model, context, options)` accepts `maxTokens`,
+  `signal`, `cacheRetention`, and `sessionId`. With the harness provider's
+  `thinkingFormat: "deepseek"` and `model.thinkingLevelMap.off` undefined,
+  omitting `reasoningEffort` sends `thinking: { type: "disabled" }`
+  (`packages/ai/src/api/openai-completions.ts:851`), i.e. thinking off.
+- `ctx.modelRegistry.find(provider, modelId)` resolves the 400k reviewer model.

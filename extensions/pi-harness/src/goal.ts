@@ -3,6 +3,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { HarnessConfig } from "./config.ts";
+import { registerLoopGuard } from "./loop-guard.ts";
 import {
   advanceGoalRound,
   blockGoal,
@@ -186,6 +187,8 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
     updateFooter(ctx);
   });
 
+  const loopGuard = registerLoopGuard(pi, config, () => goal);
+
   pi.on("agent_settled", async (event, ctx) => {
     if (!goal) return;
     if (event.aborted) {
@@ -209,6 +212,13 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
       persist();
       updateFooter(ctx);
       ctx.ui.notify(`Goal paused: ${goal.reason}`, "warning");
+      return;
+    }
+
+    const { suppressContinuation } = await loopGuard.checkRoundEnd(ctx);
+    if (suppressContinuation) {
+      persist();
+      updateFooter(ctx);
       return;
     }
 

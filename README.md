@@ -21,9 +21,12 @@ models.
 | `extensions/pi-harness/src/searsearch.ts` | `searsearch` tool backed by self-hosted SearXNG; curl first, Node HTTPS fallback with our CA. |
 | `extensions/pi-harness/src/subagents.ts` | `task` tool, semaphore queue (default max 2), single/parallel/chain, user-level agents only. |
 | `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status. |
+| `extensions/pi-harness/src/loop-guard.ts` | Loop detection during active goals: static signals plus a 400k thinking-off LLM review, then a steer nudge user message. |
+| `extensions/pi-harness/src/loop-guard-core.ts` | Pure loop-guard logic: step extraction, static signals, suspicion score, review prompt, verdict parsing, nudge text. |
 | `extensions/pi-harness/src/metrics.ts` | Session/turn tokens, cache hit %, PP/TG speeds, context usage, image count, subagent usage, `/metrics`. |
 | `extensions/pi-harness/src/images.ts` | Image count budget (default 32), cache-aware stepped eviction, DeepSeek grid preprocessing, image-error compaction. |
 | `extensions/pi-harness/src/image-paste.ts` | Clipboard image paste: attaches the image to the prompt (no temp path), renders a half-block preview above the editor. |
+| `extensions/pi-harness/src/paste-expand.ts` | Click a `[paste #N +X lines]` marker in the editor to expand it inline to its content. |
 | `extensions/pi-harness/src/compaction.ts` | Handoff/soft compaction with goal objective preservation and image-error trigger exclusion. |
 | `extensions/pi-harness/src/fork.ts` | `/fork-at` from any user/assistant entry and `/rewind`. |
 | `extensions/pi-harness/src/question.ts` | `question` clarification tool with options and free-form answers. |
@@ -84,6 +87,11 @@ models.
   preview above the editor; the `input` hook swaps the token for the image on
   submit. BMP clipboard data is converted to PNG with Photon. Ctrl+V works even
   when Windows Terminal sends an empty bracketed paste.
+- **Expand paste markers:** clicking a `[paste #N +X lines]` / `[paste #N N
+  chars]` marker in the editor expands it inline to the actual content. The
+  remaining markers are renumbered and stay valid, the cursor lands after the
+  expanded content, and `ctrl+z` restores the marker. Requires fullscreen TUI
+  mode (the default), where Pi reports mouse clicks to the editor.
 - **Images:** context keeps at most `harness.images.budget` (default 32) images.
   When over budget, oldest images are evicted in steps (default 25% of budget)
   and stay dropped until compaction/tree change. Images are resized to the
@@ -94,6 +102,17 @@ models.
   `complete`; `goal` tool for complete/blocked/status; continuation on
   `agent_settled`; stall detection; footer status; persisted via `goal-state`
   custom entries.
+- **Loop guard:** while a goal is active, the harness watches the last
+  `harness.loopGuard.windowSteps` (default 20) assistant steps. Cheap static
+  signals (read-only ratio, repeated read targets, near-duplicate commands,
+  duplicate results, consecutive text similarity, steps since progress) score
+  suspicion. Above `staticThreshold` (default 0.5), or every
+  `backstopRounds` (default 3) rounds, a 400k thinking-off LLM review returns
+  `progressing` / `looping` / `stuck` / `needs_user` plus the looping topic and
+  a brief summary. On `looping`/`stuck` the harness sends a real user message
+  (`pi.sendUserMessage`) with the nudge text, the summary, and the topic; it
+  steers mid-round when the agent is running. It keeps nudging (cooldown
+  `cooldownSteps`, default 10) and never pauses the goal automatically.
 - **Fork/rewind:** `/fork-at` lists user messages and assistant turns and forks
   before/at the selected point; `/rewind` navigates the tree and restores user
   text to the editor.

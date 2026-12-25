@@ -47,3 +47,19 @@
   default is `never`.
 - **Global instructions**: user-level instructions in
   `~/.pi/agent/AGENTS.md`, loaded in every workspace.
+- **Paste marker**: Pi's placeholder for a large paste, e.g.
+  `[paste #1 +20 lines]` or `[paste #1 1234 chars]`; the content is stored in
+  the editor's paste registry and expanded on submit.
+- **Paste expansion**: replacing a paste marker in the editor with its actual
+  content by clicking it; the remaining markers are renumbered.
+- **Loop guard**: the harness check that watches recent assistant steps during
+  an active goal and detects repeated investigation without progress.
+- **Static signals**: cheap code-computed loop indicators (read-only ratio,
+  repeated read targets, near-duplicate commands, duplicate results,
+  consecutive text similarity, steps since progress).
+- **Loop review**: the 400k thinking-off LLM call that classifies the recent
+  steps as `progressing`, `looping`, `stuck`, or `needs_user` and returns the
+  looping topic and a brief summary.
+- **Nudge**: a real user message sent by the loop guard with the nudge text,
+  the summary, and the looping topic; steered mid-round when the agent is
+  running.

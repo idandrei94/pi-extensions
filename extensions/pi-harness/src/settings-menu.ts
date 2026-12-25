@@ -15,9 +15,12 @@ import {
   Spacer,
   Text,
   type SettingItem,
+  type TuiMouseEvent,
+  type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { DEFAULT_CONFIG, type HarnessConfig } from "./config.ts";
 import { addPendingImage, pendingImageIds, pendingPreviewLines, readClipboardImage, syncPendingImages, tokenFor } from "./image-paste.ts";
+import { expandMarkerAt } from "./paste-expand.ts";
 import { addHistoryEntry, extractHistoryFromSession, loadHistory, saveHistory, setHistoryAgentDir } from "./prompt-history.ts";
 import { wrapSubmit } from "./submit-intercept.ts";
 
@@ -322,6 +325,94 @@ const SETTING_DEFS: SettingDef[] = [
     integer: true,
     min: 0,
     defaultValue: DEFAULT_CONFIG.goal.continuationDelayMs,
+  },
+
+  // Loop guard
+  {
+    id: "harness.loopGuard.enabled",
+    category: "Loop guard",
+    label: "Enabled",
+    description: "Detect and nudge thinking loops during active goals",
+    kind: "boolean",
+    defaultValue: DEFAULT_CONFIG.loopGuard.enabled,
+  },
+  {
+    id: "harness.loopGuard.windowSteps",
+    category: "Loop guard",
+    label: "Window steps",
+    description: "Number of recent assistant steps to analyze",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.windowSteps,
+  },
+  {
+    id: "harness.loopGuard.minSteps",
+    category: "Loop guard",
+    label: "Min steps",
+    description: "Minimum steps before a review can run",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.minSteps,
+  },
+  {
+    id: "harness.loopGuard.staticThreshold",
+    category: "Loop guard",
+    label: "Static threshold",
+    description: "Suspicion score that triggers an LLM review (0-1)",
+    kind: "number",
+    min: 0,
+    max: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.staticThreshold,
+  },
+  {
+    id: "harness.loopGuard.backstopRounds",
+    category: "Loop guard",
+    label: "Backstop rounds",
+    description: "Run an LLM review every N goal rounds even without static suspicion",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.backstopRounds,
+  },
+  {
+    id: "harness.loopGuard.cooldownSteps",
+    category: "Loop guard",
+    label: "Cooldown steps",
+    description: "Minimum steps between loop reviews",
+    kind: "number",
+    integer: true,
+    min: 0,
+    defaultValue: DEFAULT_CONFIG.loopGuard.cooldownSteps,
+  },
+  {
+    id: "harness.loopGuard.llmModel",
+    category: "Loop guard",
+    label: "Reviewer model",
+    description: "Provider/model id for the loop review call",
+    kind: "string",
+    defaultValue: DEFAULT_CONFIG.loopGuard.llmModel,
+  },
+  {
+    id: "harness.loopGuard.llmMaxTokens",
+    category: "Loop guard",
+    label: "Reviewer max tokens",
+    description: "Max output tokens for the loop review",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.llmMaxTokens,
+  },
+  {
+    id: "harness.loopGuard.llmTimeoutMs",
+    category: "Loop guard",
+    label: "Reviewer timeout ms",
+    description: "Timeout for the loop review call",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.llmTimeoutMs,
   },
 
   // Compaction
@@ -845,6 +936,52 @@ class HarnessEditor extends CustomEditor {
     super.handleInput(data);
     this.updatePreview();
     if (isSubmit) this.submitting = false;
+  }
+
+  handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    const result = super.handleMouse(event);
+    if (!result || event.type !== "click" || event.button !== "left") return result;
+    // The base editor snaps the cursor to the marker start when a click lands
+    // on a paste marker. Ignore clicks on the border rows, which leave the
+    // cursor where it was.
+    const visibleLineCount = Number((this as any).renderedVisibleLineCount ?? 0);
+    if (event.y <= 0 || event.y > visibleLineCount) return result;
+    if (this.expandMarkerAtCursor()) return { handled: true, focus: true };
+    return result;
+  }
+
+  /** Absolute offset of the cursor in the editor text. */
+  private cursorOffset(): number {
+    const self = this as any;
+    const lines: string[] = self.state?.lines ?? [];
+    const cursorLine = Number(self.state?.cursorLine ?? 0);
+    const cursorCol = Number(self.state?.cursorCol ?? 0);
+    let offset = 0;
+    for (let i = 0; i < cursorLine; i++) offset += (lines[i]?.length ?? 0) + 1;
+    return offset + cursorCol;
+  }
+
+  /**
+   * Expand the paste marker under the cursor into its content. The editor's
+   * paste registry is private, so this reads it through the instance and
+   * restores the remaining pastes after setText clears them.
+   */
+  private expandMarkerAtCursor(): boolean {
+    const self = this as any;
+    const pastes: Map<number, string> | undefined = self.pastes;
+    if (!pastes || pastes.size === 0) return false;
+    const expansion = expandMarkerAt(this.getText(), pastes, Number(self.pasteCounter ?? 0), this.cursorOffset());
+    if (!expansion) return false;
+    // setText pushes an undo snapshot and clears the paste registry.
+    this.setText(expansion.text);
+    self.pastes = expansion.pastes;
+    self.pasteCounter = expansion.pasteCounter;
+    self.state.cursorLine = expansion.cursorLine;
+    self.state.cursorCol = expansion.cursorCol;
+    self.invalidate?.();
+    this.updatePreview();
+    this.tui.requestRender();
+    return true;
   }
 }
 

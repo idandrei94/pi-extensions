@@ -40,6 +40,17 @@ export interface HarnessConfig {
     maxObjective: number;
     continuationDelayMs: number;
   };
+  loopGuard: {
+    enabled: boolean;
+    windowSteps: number;
+    minSteps: number;
+    staticThreshold: number;
+    backstopRounds: number;
+    cooldownSteps: number;
+    llmModel: string;
+    llmMaxTokens: number;
+    llmTimeoutMs: number;
+  };
   compaction: {
     methodOrder: string[];
     maxSummaryTokens: number;
@@ -87,6 +98,17 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     maxStalls: 3,
     maxObjective: 4000,
     continuationDelayMs: 800,
+  },
+  loopGuard: {
+    enabled: true,
+    windowSteps: 20,
+    minSteps: 5,
+    staticThreshold: 0.5,
+    backstopRounds: 3,
+    cooldownSteps: 10,
+    llmModel: "tirith/deepseek-v4.1-flash-400k",
+    llmMaxTokens: 600,
+    llmTimeoutMs: 20000,
   },
   compaction: {
     methodOrder: ["handoff", "soft"],

@@ -297,3 +297,53 @@
     Terminal).
   - Photon is loaded via `createRequire(process.argv[1])` because extensions
     cannot resolve Pi's nested dependencies directly.
+
+## ADR-023: Click a paste marker to expand it inline
+
+- **Status:** accepted
+- **Context:** Pi collapses large pastes into `[paste #N +X lines]` markers and
+  only expands them on submit. The user wants to click a marker to see the
+  actual content in the editor.
+- **Decision:** override `handleMouse` on the harness `CustomEditor`. On a left
+  click on a content row, let the base editor position the cursor, then expand
+  the paste marker under the cursor via `src/paste-expand.ts`: replace the
+  marker with its content, renumber the remaining pastes/markers, keep the
+  cursor after the expanded content, and restore the paste registry after
+  `setText` clears it. The pure expansion logic is unit-tested.
+- **Consequences:**
+  - Works in fullscreen TUI mode (the default), where mouse clicks are reported
+    to components. Regular TUI mode has no mouse events.
+  - `ctrl+z` restores the marker because `setText` pushes an undo snapshot.
+  - Other markers stay valid and keep their content on submit.
+  - Relies on private `Editor` fields (`pastes`, `pasteCounter`, `state`,
+    `renderedVisibleLineCount`) through the instance; a Pi update could change
+    them.
+
+## ADR-024: Loop guard for active goals
+
+- **Status:** accepted
+- **Context:** Long goal runs can get stuck repeating the same investigation
+  without progress. The ctrl+v image-paste session showed ~40 read-only steps
+  before the user interrupted. A pure static detector is noisy; a pure LLM
+  check is expensive.
+- **Decision:** while a goal is active, reconstruct the last
+  `windowSteps` (default 20) assistant steps from the session branch and score
+  static signals (read-only ratio, repeated read targets, near-duplicate
+  commands, duplicate results, consecutive text similarity, steps since
+  progress). Above `staticThreshold` (default 0.5), or every `backstopRounds`
+  (default 3) rounds, run a 400k thinking-off LLM review with
+  `cacheRetention: "none"`. On `looping`/`stuck`, send a real user message
+  (`pi.sendUserMessage`) with the nudge text, a brief summary of the window,
+  and the looping topic; steer mid-round when the agent is running. Keep
+  nudging with a `cooldownSteps` (default 10) cooldown and never pause the goal
+  automatically. `needs_user` nudges the model to call `goal` with action
+  `blocked`.
+- **Consequences:**
+  - Only runs for active goals.
+  - Static layer is cheap and skips the LLM when there is clear progress.
+  - A steer nudge changes the conversation prefix and invalidates the prompt
+    cache from that point; acceptable only when a loop is detected.
+  - "Keep nudging" means a stuck goal can run indefinitely; the user can still
+    `/goal pause`.
+  - Thresholds and weights are calibrated on one real transcript and may need
+    tuning.

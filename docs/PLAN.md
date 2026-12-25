@@ -43,6 +43,15 @@ Delivered deviations from the original module split:
 - Clipboard image paste was added after the initial plan: `ctrl+v` / `alt+v`
   attaches the clipboard image to the prompt, shows a half-block preview above
   the editor, and swaps `[Image #N]` tokens for image blocks on submit.
+- Paste marker expansion was added after the initial plan: clicking a
+  `[paste #N +X lines]` / `[paste #N N chars]` marker in the editor expands it
+  inline to its content, renumbers the remaining markers, and keeps the paste
+  registry valid. Requires fullscreen TUI mode (the default).
+- A loop guard was added after the initial plan: while a goal is active, the
+  harness scores static repetition signals over the last 20 assistant steps,
+  runs a 400k thinking-off LLM review above the threshold or every few rounds,
+  and sends a steer user-message nudge with a brief summary and the looping
+  topic. It keeps nudging with a cooldown and never pauses the goal.
 - Pi 1.11.0 is installed globally on this machine (`npm install -g
   @earendil-works/pi-coding-agent@1.11.0`).
 
