@@ -437,15 +437,6 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
             if (!currentResult.model) currentResult.model = message.model;
             currentResult.stopReason = message.stopReason;
             currentResult.errorMessage = message.errorMessage;
-            if (message.usage) {
-              pi.appendUsage({
-                kind: "subagent",
-                provider: message.provider,
-                model: message.model,
-                usage: message.usage,
-                note: agentName,
-              });
-            }
           }
           emitUpdate();
         };
@@ -568,6 +559,21 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         model: currentResult.model,
         usage: { ...currentResult.usage },
         status: currentResult.status,
+      });
+      pi.appendUsage({
+        kind: "subagent",
+        provider: config.provider.id,
+        model: currentResult.model ?? config.subagents.defaultModel,
+        usage: {
+          input: currentResult.usage.input,
+          output: currentResult.usage.output,
+          cacheRead: currentResult.usage.cacheRead,
+          cacheWrite: currentResult.usage.cacheWrite,
+          reasoning: currentResult.usage.reasoning,
+          totalTokens: currentResult.usage.contextTokens,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: currentResult.usage.cost },
+        },
+        note: `${agentName}|${currentResult.status}`,
       });
       return currentResult;
     } catch (error) {

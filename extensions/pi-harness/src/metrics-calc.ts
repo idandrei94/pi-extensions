@@ -5,6 +5,7 @@ export interface UsageLike {
   cacheWrite: number;
   reasoning?: number;
   totalTokens?: number;
+  turns?: number;
 }
 
 export interface TelemetryLike {
@@ -86,9 +87,45 @@ export function aggregateUsage(usages: UsageLike[]): UsageLike & { reasoning: nu
     total.cacheWrite += usage.cacheWrite || 0;
     total.reasoning += usage.reasoning || 0;
     total.totalTokens += usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
-    total.turns += 1;
+    total.turns += usage.turns ?? 1;
   }
   return total;
+}
+
+export interface SubagentTotalsLike {
+  runs: number;
+  completed: number;
+  failed: number;
+  usage: UsageLike & { reasoning: number; turns: number };
+}
+
+export interface SubagentUsageLike extends UsageLike {
+  contextTokens?: number;
+}
+
+/** Fold one subagent run into the session totals. */
+export function addSubagentUsage(
+  totals: SubagentTotalsLike,
+  usage: SubagentUsageLike,
+  status?: string,
+): SubagentTotalsLike {
+  return {
+    runs: totals.runs + 1,
+    completed: totals.completed + (status === "completed" ? 1 : 0),
+    failed: totals.failed + (status === "failed" || status === "aborted" ? 1 : 0),
+    usage: aggregateUsage([
+      totals.usage,
+      {
+        input: usage.input ?? 0,
+        output: usage.output ?? 0,
+        cacheRead: usage.cacheRead ?? 0,
+        cacheWrite: usage.cacheWrite ?? 0,
+        reasoning: usage.reasoning ?? 0,
+        totalTokens: usage.totalTokens ?? usage.contextTokens ?? 0,
+        turns: 1,
+      },
+    ]),
+  };
 }
 
 export function formatTokens(count: number): string {

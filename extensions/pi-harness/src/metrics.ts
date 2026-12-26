@@ -5,6 +5,7 @@ import type { ImageTransform } from "./images.ts";
 import { frameLines } from "./panel-frame.ts";
 import {
   aggregateUsage,
+  addSubagentUsage,
   cacheHitPercent,
   computeSpeeds,
   formatPercent,
@@ -393,18 +394,10 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig, images?
           };
         }
       } else if (entry.type === "usage" && entry.kind === "subagent" && entry.usage) {
-        subagents.runs++;
-        subagents.usage = aggregateUsage([
-          subagents.usage,
-          {
-            input: entry.usage.input ?? 0,
-            output: entry.usage.output ?? 0,
-            cacheRead: entry.usage.cacheRead ?? 0,
-            cacheWrite: entry.usage.cacheWrite ?? 0,
-            reasoning: entry.usage.reasoning ?? 0,
-            totalTokens: entry.usage.totalTokens ?? 0,
-          },
-        ]);
+        const status = typeof entry.note === "string" && entry.note.includes("|")
+          ? entry.note.split("|")[1]
+          : undefined;
+        subagents = addSubagentUsage(subagents, entry.usage, status);
       }
     }
   };
@@ -507,21 +500,7 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig, images?
 
   pi.events.on("subagents:usage", (record: any) => {
     if (!record?.usage) return;
-    subagents.runs++;
-    if (record.status === "completed") subagents.completed++;
-    else if (record.status === "failed" || record.status === "aborted") subagents.failed++;
-    const usage = record.usage;
-    subagents.usage = aggregateUsage([
-      subagents.usage,
-      {
-        input: usage.input ?? 0,
-        output: usage.output ?? 0,
-        cacheRead: usage.cacheRead ?? 0,
-        cacheWrite: usage.cacheWrite ?? 0,
-        reasoning: usage.reasoning ?? 0,
-        totalTokens: usage.contextTokens ?? 0,
-      },
-    ]);
+    subagents = addSubagentUsage(subagents, record.usage, record.status);
     if (lastCtx) updatePanel(lastCtx);
   });
 
