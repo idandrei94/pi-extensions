@@ -61,7 +61,7 @@ export function computeSpeeds(input: SpeedInput): SpeedResult {
 
   let decodeMs = 0;
   if (totalSeconds && prefillSeconds) decodeMs = Math.max(0, (totalSeconds - prefillSeconds) * 1000);
-  else if (totalSeconds) decodeMs = Math.max(0, totalSeconds * 1000);
+  else if (totalSeconds) decodeMs = Math.max(0, (totalSeconds - (ttftSeconds ?? 0)) * 1000);
   else if (wallMs > 0) decodeMs = Math.max(0, wallMs - ttftMs);
 
   let tgSpeed = 0;
@@ -86,7 +86,9 @@ export function aggregateUsage(usages: UsageLike[]): UsageLike & { reasoning: nu
     total.cacheRead += usage.cacheRead || 0;
     total.cacheWrite += usage.cacheWrite || 0;
     total.reasoning += usage.reasoning || 0;
-    total.totalTokens += usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+    total.totalTokens +=
+      usage.totalTokens ||
+      (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
     total.turns += usage.turns ?? 1;
   }
   return total;
@@ -130,10 +132,11 @@ export function addSubagentUsage(
 
 export function formatTokens(count: number): string {
   if (!Number.isFinite(count)) return "0";
-  if (count < 1000) return Math.round(count).toString();
-  if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
-  if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
-  return `${(count / 1_000_000).toFixed(2)}M`;
+  const rounded = Math.round(count);
+  if (rounded < 1000) return rounded.toString();
+  if (rounded < 10_000) return `${(rounded / 1000).toFixed(1)}k`;
+  if (rounded < 1_000_000) return `${Math.round(rounded / 1000)}k`;
+  return `${(rounded / 1_000_000).toFixed(2)}M`;
 }
 
 export function formatSpeed(tokensPerSecond: number): string {

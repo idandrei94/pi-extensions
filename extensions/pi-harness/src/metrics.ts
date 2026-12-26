@@ -99,7 +99,8 @@ function countImagesInContext(ctx: any, images?: ImageTransform): number {
     const messages = ctx.sessionManager.buildSessionProjection?.()?.messages ?? [];
     if (images) return images.effectiveImageCount(messages);
     return countImagesInMessages(messages);
-  } catch {
+  } catch (error) {
+    console.error("metrics: failed to count images in context", error);
     return 0;
   }
 }
@@ -289,14 +290,17 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig, images?
 
     if (goal) {
       lines.push(
-        label("Goal") + value(`${goal.status} ${goal.rounds} rounds · ${formatTokens(goal.tokensUsed)} tok`),
+        label("Goal") +
+          value(
+            `${goal.status ?? "unknown"} ${goal.rounds ?? 0} rounds · ${formatTokens(goal.tokensUsed ?? 0)} tok`,
+          ),
       );
       if (goal.reason) lines.push(`  ${theme.fg("dim", truncateToWidth(String(goal.reason), 42))}`);
     } else {
       lines.push(label("Goal") + value("none"));
     }
 
-    return lines.map((line) => truncateToWidth(line, 46));
+    return lines.map((line) => truncateToWidth(line, 48));
   };
 
   const updateShortcutStatus = (ctx: any) => {
@@ -316,10 +320,16 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig, images?
     void ctx.ui.custom(
       (tui: any, theme: any, _kb: any, done: () => void) => {
         panelTui = tui;
-        panelDone = done;
         panelTheme = theme;
         panelComponent = new AnalyticsPanel(theme);
         panelComponent.setLines(buildPanelLines(ctx, theme));
+        panelDone = () => {
+          panelComponent = undefined;
+          panelHandle = undefined;
+          panelTui = undefined;
+          panelTheme = undefined;
+          done();
+        };
         return panelComponent;
       },
       {
@@ -428,6 +438,9 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig, images?
     panelTui = undefined;
     panelHandle = undefined;
     panelTheme = undefined;
+    lastCtx = undefined;
+    unsubscribeUsage?.();
+    unsubscribeGoal?.();
   });
 
   pi.on("session_tree", async (_event, ctx) => {
@@ -498,13 +511,13 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig, images?
     updatePanel(ctx);
   });
 
-  pi.events.on("subagents:usage", (record: any) => {
+  const unsubscribeUsage = pi.events.on("subagents:usage", (record: any) => {
     if (!record?.usage) return;
     subagents = addSubagentUsage(subagents, record.usage, record.status);
     if (lastCtx) updatePanel(lastCtx);
   });
 
-  pi.events.on("goal:changed", () => {
+  const unsubscribeGoal = pi.events.on("goal:changed", () => {
     if (lastCtx) updatePanel(lastCtx);
   });
 
