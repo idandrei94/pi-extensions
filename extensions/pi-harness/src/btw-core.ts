@@ -87,7 +87,7 @@ export function extractAnswerText(content: unknown): string {
 
 /** Keep a scroll offset inside the body. */
 export function clampScroll(scrollTop: number, totalLines: number, visibleRows: number): number {
-  const rows = Math.max(1, visibleRows);
+  const rows = Math.max(0, visibleRows);
   const max = Math.max(0, totalLines - rows);
   if (!Number.isFinite(scrollTop)) return 0;
   return Math.max(0, Math.min(Math.trunc(scrollTop), max));
@@ -95,7 +95,7 @@ export function clampScroll(scrollTop: number, totalLines: number, visibleRows: 
 
 /** Visible slice of the answer body. */
 export function scrollWindow(lines: string[], scrollTop: number, visibleRows: number): string[] {
-  const rows = Math.max(1, visibleRows);
+  const rows = Math.max(0, visibleRows);
   const top = clampScroll(scrollTop, lines.length, rows);
   return lines.slice(top, top + rows);
 }

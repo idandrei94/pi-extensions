@@ -146,6 +146,7 @@ function contentText(content: unknown): string {
 
 /** Extract the last `windowSteps` assistant steps from a list of session messages. */
 export function extractSteps(messages: any[], windowSteps: number): StepRecord[] {
+  if (windowSteps <= 0) return [];
   const results = new Map<string, any>();
   for (const message of messages) {
     if (message?.role === "toolResult" && message.toolCallId) results.set(message.toolCallId, message);

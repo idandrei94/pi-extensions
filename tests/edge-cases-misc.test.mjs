@@ -64,7 +64,7 @@ test("searsearch: special characters in query are encoded, base trailing slash h
 });
 
 // TODO(ticket 34): page number below 1 is not clamped.
-test.skip("searsearch: page number below 1 is clamped to 1", () => {
+test("searsearch: page number below 1 is clamped to 1", () => {
   const zero = new URL(buildSearchUrl("https://searx.test", { query: "a" }, 0));
   const neg = new URL(buildSearchUrl("https://searx.test", { query: "a" }, -3));
   assert.equal(zero.searchParams.get("pageno"), "1");
@@ -87,7 +87,7 @@ test("prompt-history: limit 0 returns empty history", () => {
 });
 
 // TODO(ticket 31): loadHistory does not dedupe or filter entries.
-test.skip("prompt-history: corrupt, empty, and whitespace-only files load safely", () => {
+test("prompt-history: corrupt, empty, and whitespace-only files load safely", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ph-edge-"));
   try {
     setHistoryAgentDir(dir);
@@ -157,7 +157,7 @@ test("submit-intercept: exact match only, whitespace and prefix go to builtin", 
 });
 
 // TODO(ticket 35): wrapSubmit throws when openSettings/clearEditor are undefined.
-test.skip("submit-intercept: missing open/clear handlers does not throw", () => {
+test("submit-intercept: missing open/clear handlers does not throw", () => {
   const submit = wrapSubmit(undefined, undefined, undefined);
   assert.doesNotThrow(() => submit("hello"));
   assert.doesNotThrow(() => submit("/settings"));

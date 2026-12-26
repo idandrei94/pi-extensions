@@ -106,7 +106,7 @@ test("E01 parseGoalCommand trims the objective and keeps CJK text", () => {
 });
 
 // TODO(ticket 12): quoted control word should be an objective.
-test.skip("E02 parseGoalCommand treats a quoted control word as an objective", () => {
+test("E02 parseGoalCommand treats a quoted control word as an objective", () => {
   assert.deepEqual(parseGoalCommand('"pause"'), { action: "create", objective: "pause" });
 });
 
@@ -116,7 +116,7 @@ test("E03 completeGoal rejects whitespace-only evidence", () => {
 });
 
 // TODO(ticket 35): NaN usage fields propagate into tokensUsed.
-test.skip("E04 recordGoalUsage keeps tokensUsed finite and non-negative for bad numbers", () => {
+test("E04 recordGoalUsage keeps tokensUsed finite and non-negative for bad numbers", () => {
   const goal = createGoal("Tracked", 1000);
   const negative = recordGoalUsage(goal, { input: -10, output: 5, cacheRead: 0, cacheWrite: 0 }, 1, 1001);
   assert.ok(Number.isFinite(negative.tokensUsed));
@@ -191,7 +191,7 @@ test("E11 applyVerdict counts stuck as a nudge like looping", () => {
 });
 
 // TODO(ticket 16): windowSteps 0 currently means "no limit".
-test.skip("E12 extractSteps with windowSteps 0 returns no steps and classifyTool tolerates empty args", () => {
+test("E12 extractSteps with windowSteps 0 returns no steps and classifyTool tolerates empty args", () => {
   assert.deepEqual(extractSteps(loopMessages(5), 0), []);
   assert.doesNotThrow(() => classifyTool("bash", {}));
   assert.equal(typeof classifyTool("bash", {}), "string");

@@ -89,9 +89,13 @@ export function blockGoal(state: GoalState, reason: string, now: number): GoalSt
   };
 }
 
+function nonNegative(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 export function goalTokenCost(usage: GoalUsage): number {
   // Cache reads are cheap and excluded, matching oh-my-pi's goal accounting.
-  return Math.max(0, usage.input ?? 0) + Math.max(0, usage.cacheWrite ?? 0) + Math.max(0, usage.output ?? 0);
+  return nonNegative(usage.input) + nonNegative(usage.cacheWrite) + nonNegative(usage.output);
 }
 
 export function recordGoalUsage(
@@ -100,8 +104,10 @@ export function recordGoalUsage(
   elapsedSeconds: number,
   now: number,
 ): GoalState {
-  const tokensUsed = state.tokensUsed + goalTokenCost(usage);
-  const timeUsedSeconds = state.timeUsedSeconds + Math.max(0, elapsedSeconds ?? 0);
+  const baseTokens = Number.isFinite(state.tokensUsed) ? state.tokensUsed : 0;
+  const tokensUsed = baseTokens + goalTokenCost(usage);
+  const baseTime = Number.isFinite(state.timeUsedSeconds) ? state.timeUsedSeconds : 0;
+  const timeUsedSeconds = baseTime + Math.max(0, Number.isFinite(elapsedSeconds) ? elapsedSeconds : 0);
   return {
     ...state,
     tokensUsed,
@@ -177,13 +183,17 @@ export function unquote(text: string): string {
 }
 
 export function parseGoalCommand(rawArgs: string): GoalCommand {
-  const text = unquote(rawArgs.trim());
-  const control = text.toLowerCase();
+  const trimmed = rawArgs.trim();
+  const wasQuoted = trimmed.length >= 2 && /^["'\u201c\u2018]/.test(trimmed) && /["'\u201d\u2019]$/.test(trimmed);
+  const text = unquote(trimmed);
   if (text === "") return { action: "show" };
-  if (control === "pause") return { action: "pause" };
-  if (control === "resume") return { action: "resume" };
-  if (control === "clear" || control === "drop") return { action: "clear" };
-  if (control === "complete") return { action: "complete" };
+  if (!wasQuoted) {
+    const control = text.toLowerCase();
+    if (control === "pause") return { action: "pause" };
+    if (control === "resume") return { action: "resume" };
+    if (control === "clear" || control === "drop") return { action: "clear" };
+    if (control === "complete") return { action: "complete" };
+  }
   return { action: "create", objective: text };
 }
 

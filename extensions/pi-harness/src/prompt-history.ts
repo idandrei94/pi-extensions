@@ -29,8 +29,14 @@ export function loadHistory(limit = DEFAULT_LIMIT): string[] {
       .filter((item): item is string => typeof item === "string")
       .map((item) => item.trim())
       .filter(Boolean);
+    const seen = new Set<string>();
+    const unique = entries.filter((item) => {
+      if (seen.has(item)) return false;
+      seen.add(item);
+      return true;
+    });
     // File stores newest first; keep the most recent `limit` entries.
-    return entries.slice(0, Math.max(0, limit));
+    return unique.slice(0, Math.max(0, limit));
   } catch {
     return [];
   }

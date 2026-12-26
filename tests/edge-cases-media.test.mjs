@@ -183,7 +183,7 @@ test("E11 buildBtwContext keeps a leading system message and handles empty histo
 });
 
 // TODO(ticket 27): scrollWindow(lines, 0, 0) returns one line.
-test.skip("E12 questionPreview truncates long text and scrollWindow respects row bounds", () => {
+test("E12 questionPreview truncates long text and scrollWindow respects row bounds", () => {
   const long = "x".repeat(200);
   const preview = questionPreview(long);
   assert.ok(preview.length < long.length, `len=${preview.length}`);
