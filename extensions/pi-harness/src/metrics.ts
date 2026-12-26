@@ -379,7 +379,7 @@ export function registerMetrics(pi: ExtensionAPI, config: HarnessConfig, images?
     ttftSamples = 0;
     lastTurn = undefined;
     subagents = emptySubagentTotals();
-    const entries = ctx.sessionManager.getEntries?.() ?? [];
+    const entries = ctx.sessionManager.getBranch?.() ?? ctx.sessionManager.getEntries?.() ?? [];
     let turnCounter = 0;
     for (const entry of entries) {
       if (entry.type === "message" && entry.message?.role === "assistant") {

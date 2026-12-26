@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+
 export interface SearxngResult {
   title?: string;
   url?: string;
@@ -61,6 +63,10 @@ export function formatSearxngResults(
     if (data.results?.length) results.push(...data.results);
   }
 
+  if (results.length === 0) {
+    return header.length > 0 ? header.join("\n") : "No results found.";
+  }
+
   const seen = new Set<string>();
   const lines: string[] = [`SearXNG results for: ${query}`, ...header, ""];
   for (const r of results) {
@@ -89,5 +95,8 @@ export function resolveCaPath(
     homeDir ? `${homeDir}/bin/mkcert-rootCA.pem` : undefined,
     homeDir ? `${homeDir}/.pi/agent/certs/mkcert-rootCA.pem` : undefined,
   ].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
-  return candidates[0];
+  // Prefer the first candidate that actually exists; fall back to the first
+  // configured path when none exist yet.
+  const existing = candidates.find((candidate) => fs.existsSync(candidate));
+  return existing ?? candidates[0];
 }

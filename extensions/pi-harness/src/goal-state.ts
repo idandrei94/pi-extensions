@@ -69,10 +69,13 @@ export function resumeGoal(state: GoalState, now: number): GoalState {
 }
 
 export function completeGoal(state: GoalState, reason: string | undefined, now: number): GoalState {
+  // ADR-012: complete only after verifying the objective with evidence.
+  const evidence = reason?.trim();
+  if (!evidence) return state;
   return {
     ...state,
     status: "complete",
-    reason: reason?.trim() || "Goal completed.",
+    reason: evidence,
     updatedAt: nextTimestamp(state, now),
   };
 }
@@ -88,7 +91,7 @@ export function blockGoal(state: GoalState, reason: string, now: number): GoalSt
 
 export function goalTokenCost(usage: GoalUsage): number {
   // Cache reads are cheap and excluded, matching oh-my-pi's goal accounting.
-  return Math.max(0, usage.input) + Math.max(0, usage.cacheWrite) + Math.max(0, usage.output);
+  return Math.max(0, usage.input ?? 0) + Math.max(0, usage.cacheWrite ?? 0) + Math.max(0, usage.output ?? 0);
 }
 
 export function recordGoalUsage(
@@ -98,7 +101,7 @@ export function recordGoalUsage(
   now: number,
 ): GoalState {
   const tokensUsed = state.tokensUsed + goalTokenCost(usage);
-  const timeUsedSeconds = state.timeUsedSeconds + Math.max(0, elapsedSeconds);
+  const timeUsedSeconds = state.timeUsedSeconds + Math.max(0, elapsedSeconds ?? 0);
   return {
     ...state,
     tokensUsed,
@@ -188,7 +191,7 @@ export function formatGoalStatus(state: GoalState | undefined): string {
 
 export function goalFooterText(state: GoalState | undefined): string | undefined {
   if (!state) return undefined;
-  const roundsText = `${state.rounds} rounds`;
+  const roundsText = state.rounds === 1 ? "1 round" : `${state.rounds} rounds`;
   if (state.status === "active") return `goal ${roundsText} ${state.tokensUsed}`;
   if (state.status === "paused") return `goal paused (${roundsText})`;
   if (state.status === "complete") return "goal complete";

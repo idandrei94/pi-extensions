@@ -6,6 +6,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { HarnessConfig } from "./config.ts";
 import { findImageErrorTrigger } from "./image-error.ts";
+import { rewriteStrixfoldPayload } from "./payload.ts";
 import { markImageErrorCompactionCompleted, markImageErrorCompactionStarted } from "./image-error-state.ts";
 
 interface SummaryResult {
@@ -271,12 +272,18 @@ async function generateSummary(
     fileOpsText?: string;
     maxTokens: number;
     signal: AbortSignal;
+    onPayload?: (payload: unknown) => unknown;
   },
 ): Promise<SummaryResult> {
   const conversationText = fitConversationForSummary(messages, model, options.maxTokens, options.previousSummary);
   let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
   if (options.previousSummary) {
-    promptText += `<previous-summary>\n${options.previousSummary}\n</previous-summary>\n\n`;
+    const previousBudget = Math.max(2000, Math.floor((model?.contextWindow ?? 128000) * 0.2));
+    const previousText =
+      estimateTokens(options.previousSummary) > previousBudget
+        ? truncateText(options.previousSummary, previousBudget * 4)
+        : options.previousSummary;
+    promptText += `<previous-summary>\n${previousText}\n</previous-summary>\n\n`;
   }
   const additional: string[] = [];
   if (options.goalObjective) additional.push(`Active goal objective (preserve verbatim): ${options.goalObjective}`);
@@ -303,6 +310,7 @@ async function generateSummary(
       signal: options.signal,
       cacheRetention: "none",
       sessionId: uuidv7(),
+      onPayload: options.onPayload,
     },
   );
 
@@ -324,10 +332,17 @@ async function generateTurnPrefixSummary(
   ctx: any,
   model: any,
   messages: any[],
-  options: { customInstructions?: string; maxTokens: number; signal: AbortSignal },
+  options: {
+    customInstructions?: string;
+    goalObjective?: string;
+    maxTokens: number;
+    signal: AbortSignal;
+    onPayload?: (payload: unknown) => unknown;
+  },
 ): Promise<SummaryResult> {
   const conversationText = fitConversationForSummary(messages, model, options.maxTokens, undefined);
   let promptText = `# Conversation\n${conversationText}\n\n# Instructions\n${TURN_PREFIX_PROMPT}`;
+  if (options.goalObjective) promptText += `\n\nActive goal objective (preserve verbatim): ${options.goalObjective}`;
   if (options.customInstructions) promptText += `\n\nAdditional focus: ${options.customInstructions}`;
 
   const response = await ctx.modelRegistry.complete(
@@ -347,6 +362,7 @@ async function generateTurnPrefixSummary(
       signal: options.signal,
       cacheRetention: "none",
       sessionId: uuidv7(),
+      onPayload: options.onPayload,
     },
   );
   if (response.stopReason === "error") {
@@ -410,6 +426,8 @@ export function registerCompaction(pi: ExtensionAPI, config: HarnessConfig) {
       };
     }
 
+    const onPayload = (payload: unknown) =>
+      rewriteStrixfoldPayload(payload, config.provider.wireModelId, config.provider.sampling);
     const methods = config.compaction.methodOrder.length > 0 ? config.compaction.methodOrder : ["handoff", "soft"];
     let lastError: Error | undefined;
     for (const method of methods) {
@@ -436,14 +454,17 @@ export function registerCompaction(pi: ExtensionAPI, config: HarnessConfig) {
               fileOpsText,
               maxTokens,
               signal: event.signal,
+              onPayload,
             });
             historyText = historyResult.text;
             historyUsage = historyResult.usage;
           }
           const prefixResult = await generateTurnPrefixSummary(ctx, model, turnPrefixMessages, {
             customInstructions: event.customInstructions,
+            goalObjective,
             maxTokens: Math.min(8192, maxTokens),
             signal: event.signal,
+            onPayload,
           });
           summary = `${historyText}\n\n---\n\n**Turn Context (split turn):**\n\n${prefixResult.text}`;
           usage = combineUsage(historyUsage, prefixResult.usage);
@@ -457,6 +478,7 @@ export function registerCompaction(pi: ExtensionAPI, config: HarnessConfig) {
             fileOpsText,
             maxTokens,
             signal: event.signal,
+            onPayload,
           });
           summary = result.text;
           usage = result.usage;

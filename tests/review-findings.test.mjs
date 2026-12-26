@@ -807,7 +807,7 @@ test("F91 resolveCaPath skips a non-existent env candidate and falls back to an 
   const root = mkdtempSync(join(tmpdir(), "ca-path-"));
   try {
     mkdirSync(join(root, "bin"), { recursive: true });
-    const caFile = join(root, "bin", "mkcert-rootCA.pem");
+    const caFile = `${root}/bin/mkcert-rootCA.pem`;
     writeFileSync(caFile, "cert");
     const result = resolveCaPath({ NODE_EXTRA_CA_CERTS: "C:/does-not-exist.pem" }, root);
     assert.equal(result, caFile);
@@ -960,6 +960,17 @@ test("F104 buildBtwContext keeps a single system message after compaction", () =
 
 test("F105 trustPrivateCa retries after an initial missing CA file", () => {
   const root = mkdtempSync(join(tmpdir(), "ca-retry-"));
+  const saved = {
+    USERPROFILE: process.env.USERPROFILE,
+    HOME: process.env.HOME,
+    NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS,
+    CURL_CA_BUNDLE: process.env.CURL_CA_BUNDLE,
+    SSL_CERT_FILE: process.env.SSL_CERT_FILE,
+  };
+  process.env.USERPROFILE = root;
+  process.env.HOME = root;
+  delete process.env.CURL_CA_BUNDLE;
+  delete process.env.SSL_CERT_FILE;
   try {
     const caFile = join(root, "ca.pem");
     process.env.NODE_EXTRA_CA_CERTS = join(root, "missing.pem");
@@ -968,7 +979,10 @@ test("F105 trustPrivateCa retries after an initial missing CA file", () => {
     process.env.NODE_EXTRA_CA_CERTS = caFile;
     assert.equal(trustPrivateCa(), caFile);
   } finally {
-    delete process.env.NODE_EXTRA_CA_CERTS;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -148,6 +148,7 @@ function deepMerge<T>(base: T, override: unknown): T {
   }
   const result: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(override)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     if (value === undefined) continue;
     const current = result[key];
     if (isPlainObject(current) && isPlainObject(value)) {
@@ -162,6 +163,12 @@ function deepMerge<T>(base: T, override: unknown): T {
 function positiveInt(value: unknown, fallback: number): number {
   const parsed = typeof value === "string" ? Number(value) : value;
   return typeof parsed === "number" && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = typeof value === "string" ? Number(value) : value;
+  if (typeof parsed !== "number" || !Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(parsed)));
 }
 
 function readGlobalSettings(): Record<string, unknown> {
@@ -181,6 +188,28 @@ export function loadConfig(_pi: ExtensionAPI): HarnessConfig {
   const settings = readGlobalSettings();
   const custom = isPlainObject(settings.harness) ? settings.harness : {};
   const config = deepMerge(DEFAULT_CONFIG, custom);
+
+  // Coerce and clamp settings.json values at the boundary.
+  config.subagents.maxConcurrency = clampInt(
+    config.subagents.maxConcurrency,
+    1,
+    32,
+    DEFAULT_CONFIG.subagents.maxConcurrency,
+  );
+  config.images.budget = clampInt(config.images.budget, 1, 1000, DEFAULT_CONFIG.images.budget);
+  config.images.evictionStepPercent = clampInt(
+    config.images.evictionStepPercent,
+    1,
+    100,
+    DEFAULT_CONFIG.images.evictionStepPercent,
+  );
+  config.images.maxTokensPerImage = clampInt(
+    config.images.maxTokensPerImage,
+    4,
+    1024,
+    DEFAULT_CONFIG.images.maxTokensPerImage,
+  );
+  config.goal.maxStalls = clampInt(config.goal.maxStalls, 1, 100, DEFAULT_CONFIG.goal.maxStalls);
 
   const env = process.env;
   if (env.PI_HARNESS_PROVIDER_BASE_URL) config.provider.baseUrl = env.PI_HARNESS_PROVIDER_BASE_URL;

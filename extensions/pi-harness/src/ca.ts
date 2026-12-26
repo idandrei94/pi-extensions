@@ -12,7 +12,6 @@ let applied = false;
  */
 export function trustPrivateCa(): string | undefined {
   if (applied) return undefined;
-  applied = true;
   const caPath = resolveCaPath();
   if (!caPath) return undefined;
   try {
@@ -24,10 +23,13 @@ export function trustPrivateCa(): string | undefined {
       const getCerts = (tls as unknown as { getCACertificates?: (type: string) => string[] }).getCACertificates;
       const existing = typeof getCerts === "function" ? getCerts("default") : [...tls.rootCertificates];
       if (!existing.includes(ca)) setDefault([...existing, ca]);
+      applied = true;
       return caPath;
     }
+    applied = true;
   } catch {
     // Never fail extension load because of CA setup.
+    return undefined;
   }
   return caPath;
 }

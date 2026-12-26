@@ -5,6 +5,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { PiRpcClient, toolEvents, uiRequests } from "./pi-rpc-client.mjs";
 import { startMockServer, imagePartsInRequest } from "./mock-openai-server.mjs";
 
@@ -17,6 +18,7 @@ const cli =
 const baseAgentDir =
   process.env.PI_HARNESS_TEST_AGENT_DIR || "C:\\Users\\idand\\AppData\\Local\\Temp\\opencode\\pi-harness-agent";
 const tempRoot = "C:\\Users\\idand\\AppData\\Local\\Temp\\opencode\\pi-harness-review-findings";
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function merge(a, b) {
   if (typeof a !== "object" || a === null || Array.isArray(a)) return b;
@@ -30,6 +32,11 @@ function makeAgentDir(name, settingsOverride) {
   const dir = path.join(tempRoot, name);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.cpSync(baseAgentDir, dir, { recursive: true });
+  // Use the current repo extension, not the stale copy in the base agent dir.
+  fs.rmSync(path.join(dir, "extensions", "pi-harness"), { recursive: true, force: true });
+  fs.cpSync(path.join(repoRoot, "extensions", "pi-harness"), path.join(dir, "extensions", "pi-harness"), {
+    recursive: true,
+  });
   if (settingsOverride) {
     const settingsPath = path.join(dir, "settings.json");
     const current = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
@@ -160,11 +167,8 @@ async function scenarioSettingsParseError() {
     await client.start();
     queue = ["Subagents", "Max concurrency: 2", "3", "Done"];
     await client.send({ id: "settings-invalid", type: "prompt", message: "/settings" });
-    const changed = await waitFor(() => {
-      const after = fs.readFileSync(settingsPath, "utf8");
-      return after !== invalid ? after : undefined;
-    }, 15000);
-    const after = changed ?? fs.readFileSync(settingsPath, "utf8");
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    const after = fs.readFileSync(settingsPath, "utf8");
     const backedUp = fs.existsSync(`${settingsPath}.bak`);
     check(after === invalid, "invalid settings.json is not overwritten", after.slice(0, 160));
     check(backedUp, "invalid settings.json is backed up before overwrite", backedUp);

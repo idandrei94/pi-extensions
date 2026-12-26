@@ -41,18 +41,19 @@ const QuestionParams = Type.Object({
 const CUSTOM_LABEL = "Type your own answer";
 const DONE_LABEL = "Done selecting";
 
-async function askOne(ctx: any, prompt: QuestionPrompt): Promise<string[]> {
+async function askOne(ctx: any, prompt: QuestionPrompt, signal?: AbortSignal): Promise<string[]> {
+  const opts = signal ? { signal } : undefined;
   if (!prompt.options || prompt.options.length === 0) {
-    const answer = await ctx.ui.input(prompt.header || "Question", prompt.question);
+    const answer = await ctx.ui.input(prompt.header || "Question", prompt.question, opts);
     return answer?.trim() ? [answer.trim()] : [];
   }
 
   if (!prompt.multiple) {
     const labels = prompt.options.map((o) => o.label);
-    const choice = await ctx.ui.select(prompt.question, [...labels, CUSTOM_LABEL]);
+    const choice = await ctx.ui.select(prompt.question, [...labels, CUSTOM_LABEL], opts);
     if (choice === undefined) return [];
     if (choice === CUSTOM_LABEL) {
-      const custom = await ctx.ui.input("Your answer", prompt.question);
+      const custom = await ctx.ui.input("Your answer", prompt.question, opts);
       return custom?.trim() ? [custom.trim()] : [];
     }
     return [choice];
@@ -63,10 +64,10 @@ async function askOne(ctx: any, prompt: QuestionPrompt): Promise<string[]> {
   while (true) {
     const choices = remaining.length > 0 ? [...remaining, CUSTOM_LABEL, DONE_LABEL] : [CUSTOM_LABEL, DONE_LABEL];
     const title = selected.length > 0 ? `${prompt.question} (selected: ${selected.join(", ")})` : prompt.question;
-    const choice = await ctx.ui.select(title, choices);
+    const choice = await ctx.ui.select(title, choices, opts);
     if (choice === undefined || choice === DONE_LABEL) break;
     if (choice === CUSTOM_LABEL) {
-      const custom = await ctx.ui.input("Your answer", prompt.question);
+      const custom = await ctx.ui.input("Your answer", prompt.question, opts);
       if (custom?.trim()) selected.push(custom.trim());
       continue;
     }
@@ -97,7 +98,7 @@ Usage notes:
     ],
     parameters: QuestionParams,
     executionMode: "sequential",
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const questions = params.questions as QuestionPrompt[];
       if (!ctx.hasUI) {
         return {
@@ -108,7 +109,7 @@ Usage notes:
 
       const answers: string[][] = [];
       for (const prompt of questions) {
-        answers.push(await askOne(ctx, prompt));
+        answers.push(await askOne(ctx, prompt, signal));
       }
 
       const formatted = questions

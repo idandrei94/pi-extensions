@@ -59,9 +59,9 @@ export function computeSpeeds(input: SpeedInput): SpeedResult {
   else if (ttftMs > 0) ppSpeed = usage.input / (ttftMs / 1000);
 
   let decodeMs = 0;
-  if (totalSeconds && prefillSeconds) decodeMs = Math.max(1, (totalSeconds - prefillSeconds) * 1000);
-  else if (totalSeconds) decodeMs = Math.max(1, totalSeconds * 1000);
-  else if (wallMs > 0) decodeMs = Math.max(1, wallMs - ttftMs);
+  if (totalSeconds && prefillSeconds) decodeMs = Math.max(0, (totalSeconds - prefillSeconds) * 1000);
+  else if (totalSeconds) decodeMs = Math.max(0, totalSeconds * 1000);
+  else if (wallMs > 0) decodeMs = Math.max(0, wallMs - ttftMs);
 
   let tgSpeed = 0;
   if (telemetryTg) tgSpeed = telemetryTg;
@@ -107,5 +107,6 @@ export function formatSpeed(tokensPerSecond: number): string {
 
 export function formatPercent(value: number): string {
   if (!Number.isFinite(value)) return "0.0%";
-  return `${value.toFixed(1)}%`;
+  const fixed = value.toFixed(1);
+  return `${fixed.endsWith(".0") ? fixed.slice(0, -2) : fixed}%`;
 }

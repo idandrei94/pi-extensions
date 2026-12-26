@@ -83,7 +83,7 @@ export function parseFrontmatterName(content: string, fallback: string): string 
   const end = normalized.indexOf("\n---", 3);
   if (end === -1) return fallback;
   const yaml = normalized.slice(4, end);
-  const match = /^\s*name:\s*(.+?)\s*$/m.exec(yaml);
+  const match = /^name:\s*(.+?)\s*$/m.exec(yaml);
   if (!match) return fallback;
   const name = match[1].replace(/^["']|["']$/g, "").trim();
   return name || fallback;
@@ -128,8 +128,12 @@ export function resolveGoalSkills(
   return { skills, missing };
 }
 
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export function formatSkillBlock(skill: GoalSkill, body: string): string {
-  return `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
+  return `<skill name="${escapeAttr(skill.name)}" location="${escapeAttr(skill.filePath)}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
 }
 
 export function loadSkillBlocks(skills: GoalSkill[]): string[] {

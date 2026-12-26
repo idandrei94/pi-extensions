@@ -57,9 +57,16 @@ function readJson(filePath) {
 function parseFrontmatterName(content, fallback) {
   const match = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(content);
   if (!match) return fallback;
-  const nameMatch = /^\s*name:\s*(.+?)\s*$/m.exec(match[1]);
+  const nameMatch = /^name:\s*(.+?)\s*$/m.exec(match[1]);
   if (!nameMatch) return fallback;
   return nameMatch[1].replace(/^["']|["']$/g, "").trim() || fallback;
+}
+
+function safeSkillDirName(name) {
+  const cleaned = String(name ?? "").trim();
+  if (!cleaned || cleaned === "." || cleaned === "..") return null;
+  if (/[\\/]/.test(cleaned) || cleaned.includes("..")) return null;
+  return cleaned;
 }
 
 const SKILL_VERB = { Call: "Read", call: "read", calls: "reads", calling: "reading" };
@@ -113,7 +120,18 @@ function installSkillsFromSource(agentDir, source, { transform = false } = {}) {
     const sourceDir = path.dirname(skillFile);
     const content = fs.readFileSync(skillFile, "utf8");
     const name = parseFrontmatterName(content, path.basename(sourceDir));
-    const destDir = path.join(skillsDir, name);
+    const safeName = safeSkillDirName(name);
+    if (!safeName) {
+      console.warn(`  skills: skipped ${skillFile} (unsafe skill name: ${name})`);
+      continue;
+    }
+    const destDir = path.join(skillsDir, safeName);
+    const resolvedSkillsDir = path.resolve(skillsDir);
+    const resolvedDest = path.resolve(destDir);
+    if (resolvedDest !== resolvedSkillsDir && !resolvedDest.startsWith(resolvedSkillsDir + path.sep)) {
+      console.warn(`  skills: skipped ${skillFile} (destination escapes skills dir)`);
+      continue;
+    }
     copyDir(sourceDir, destDir);
     if (transform) {
       const destSkillFile = path.join(destDir, "SKILL.md");
@@ -200,7 +218,8 @@ if (fs.existsSync(settingsPath) && existingSettings === undefined) {
   fs.copyFileSync(settingsPath, `${settingsPath}.bak`);
   console.log("  settings: existing file was not valid JSON; backed up to settings.json.bak");
 }
-const mergedSettings = deepMerge(existingSettings ?? {}, templateSettings);
+// Existing user settings win over the template so re-installs do not reset them.
+const mergedSettings = deepMerge(templateSettings, existingSettings ?? {});
 if (fs.existsSync(settingsPath)) {
   try {
     fs.copyFileSync(settingsPath, `${settingsPath}.bak`);

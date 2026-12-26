@@ -56,6 +56,14 @@ export function addHistoryEntry(entries: string[], text: string, limit = DEFAULT
   return next;
 }
 
+export function isInternalNudge(text: string): boolean {
+  return (
+    text.includes("getting stuck in a thinking loop") ||
+    text.startsWith("You appear to be repeating yourself in your thinking") ||
+    text.startsWith("You appear to need user input to make progress")
+  );
+}
+
 export function extractHistoryFromSession(branch: any[]): string[] {
   const entries: string[] = [];
   for (const entry of branch) {
@@ -67,6 +75,9 @@ export function extractHistoryFromSession(branch: any[]): string[] {
       // persist the user's `/goal <objective>` command as a user message.
       // Reconstruct the command from the kickoff's objective instead.
       if (text.includes("<untrusted_objective>")) continue;
+      // Loop-guard nudges are sent as real user messages; keep them out of
+      // the user's prompt history.
+      if (isInternalNudge(text)) continue;
       entries.push(text);
     } else if (entry.type === "custom_message" && entry.customType === "goal-kickoff") {
       const objective = extractGoalObjective(entry.content);

@@ -120,6 +120,7 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
   let sawToolActivity = false;
   let runStartTime = 0;
   let continuationTimer: ReturnType<typeof setTimeout> | undefined;
+  let postCompactTimer: ReturnType<typeof setTimeout> | undefined;
 
   const persist = () => {
     pi.appendEntry("goal-state", { goal: goal ?? null });
@@ -177,6 +178,10 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
       clearTimeout(continuationTimer);
       continuationTimer = undefined;
     }
+    if (postCompactTimer) {
+      clearTimeout(postCompactTimer);
+      postCompactTimer = undefined;
+    }
     reconstruct(ctx);
     if (goal?.status === "active") {
       goal = pauseGoal(goal, "Session restarted while the goal was active; use /goal resume to continue.", Date.now());
@@ -189,6 +194,10 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
     if (continuationTimer) {
       clearTimeout(continuationTimer);
       continuationTimer = undefined;
+    }
+    if (postCompactTimer) {
+      clearTimeout(postCompactTimer);
+      postCompactTimer = undefined;
     }
   });
 
@@ -210,7 +219,9 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
       return;
     }
     // Manual compaction while idle: wait for compaction state to clear, then start a turn.
-    setTimeout(() => {
+    if (postCompactTimer) clearTimeout(postCompactTimer);
+    postCompactTimer = setTimeout(() => {
+      postCompactTimer = undefined;
       if (!goal || goal.status !== "active") return;
       pi.sendMessage({ customType: "goal-post-compact", content, display: false }, { triggerTurn: true });
     }, 0);
@@ -345,7 +356,19 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
       const now = Date.now();
       if (params.action === "complete") {
         const reason = [params.reason, params.evidence].filter(Boolean).join(" — ") || undefined;
-        goal = completeGoal(goal, reason, now);
+        const next = completeGoal(goal, reason, now);
+        if (next.status !== "complete") {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Goal not marked complete: provide a reason or evidence that the objective is met.",
+              },
+            ],
+            details: { goal },
+          };
+        }
+        goal = next;
         persist();
         updateFooter(ctx);
         return {

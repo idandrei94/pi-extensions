@@ -188,15 +188,23 @@ export function registerBtw(pi: ExtensionAPI, config: HarnessConfig, images?: Im
         // complete() bypasses the agent loop's before_provider_request hook, so apply
         // the StrixFold payload rewrite (wire model id, sampling, no tool_choice) here.
         const providerId = config.provider.id;
-        const response = await ctx.modelRegistry.complete(model, context, {
-          maxTokens: Math.min(model.maxTokens ?? 4096, 4096),
-          cacheRetention: "none",
-          sessionId: ctx.sessionManager.getSessionId(),
-          onPayload: (payload: unknown) =>
-            ctx.model?.provider === providerId
-              ? rewriteStrixfoldPayload(payload, config.provider.wireModelId, config.provider.sampling)
-              : payload,
-        });
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 120000);
+        let response;
+        try {
+          response = await ctx.modelRegistry.complete(model, context, {
+            maxTokens: Math.min(model.maxTokens ?? 4096, 4096),
+            cacheRetention: "none",
+            sessionId: ctx.sessionManager.getSessionId(),
+            signal: controller.signal,
+            onPayload: (payload: unknown) =>
+              ctx.model?.provider === providerId
+                ? rewriteStrixfoldPayload(payload, config.provider.wireModelId, config.provider.sampling)
+                : payload,
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
 
         if (response?.stopReason === "error" || response?.stopReason === "aborted") {
           ctx.ui.notify(`/btw failed: ${response.errorMessage ?? response.stopReason}`, "error");

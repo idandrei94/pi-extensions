@@ -6,7 +6,7 @@ export function wrapSubmit(
 ): (text: string) => void {
   return (text: string) => {
     recordHistory?.(text);
-    if (text.trim() === "/settings") {
+    if (text === "/settings" || text === "/harness-settings") {
       clearEditor();
       openSettings();
       return;

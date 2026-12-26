@@ -91,6 +91,7 @@ export function topRepeatedNgram(words: string[], n: number): { phrase: string; 
       count = value;
     }
   }
+  if (count < 2) return { phrase: "", count: 0 };
   return { phrase, count };
 }
 
@@ -124,36 +125,43 @@ export function appendThinking(
   config: ThinkingLoopConfig,
 ): ThinkingLoopResult {
   if (!config.enabled) return { state, fire: false };
-  const pending = state.pending + delta;
+  let pending = state.pending + delta;
   if (pending.length < config.sampleEveryChars) {
     return { state: { ...state, pending }, fire: false };
   }
 
-  const words = tokenizeWords(pending);
-  // Keep a trailing partial word in the buffer so a token is never split.
-  let carry = "";
-  if (/[\p{L}\p{N}]$/u.test(pending) && words.length > 0) {
-    carry = words.pop() as string;
+  let words = state.words;
+  let samples = state.samples;
+  let run = state.run;
+  let lastNudgeSample = state.lastNudgeSample;
+  let lastSample: ThinkingSampleStats | undefined;
+  let fire = false;
+
+  // Take one sample per sampleEveryChars characters, even when a single delta
+  // carries more than one window.
+  while (pending.length >= config.sampleEveryChars) {
+    const chunk = pending.slice(0, config.sampleEveryChars);
+    pending = pending.slice(config.sampleEveryChars);
+    const chunkWords = tokenizeWords(chunk);
+    const window = config.windowWords > 0 ? [...words, ...chunkWords].slice(-config.windowWords) : [];
+    const sample = computeSampleStats(window, config);
+    samples += 1;
+    run = sample.loopLikelihood >= config.threshold ? run + 1 : 0;
+    const sustained = run >= config.sustainedSamples;
+    const cooledDown = samples - lastNudgeSample >= config.cooldownSamples;
+    const fireNow = sustained && cooledDown;
+    if (fireNow) {
+      run = 0;
+      lastNudgeSample = samples;
+    }
+    words = window;
+    lastSample = sample;
+    fire = fireNow;
   }
 
-  const window = [...state.words, ...words].slice(-config.windowWords);
-  const sample = computeSampleStats(window, config);
-  const samples = state.samples + 1;
-  const run = sample.loopLikelihood >= config.threshold ? state.run + 1 : 0;
-
-  const sustained = run >= config.sustainedSamples;
-  const cooledDown = samples - state.lastNudgeSample >= config.cooldownSamples;
-  const fire = sustained && cooledDown;
-
   return {
-    state: {
-      pending: carry,
-      words: window,
-      samples,
-      run: fire ? 0 : run,
-      lastNudgeSample: fire ? samples : state.lastNudgeSample,
-    },
-    sample,
+    state: { pending, words, samples, run, lastNudgeSample },
+    sample: lastSample,
     fire,
   };
 }

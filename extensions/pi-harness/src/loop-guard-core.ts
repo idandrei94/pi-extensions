@@ -63,7 +63,7 @@ export interface LoopGuardState {
 }
 
 const TEST_RE = /(?:^|[\s;&|])(?:npm test|npm run test|node --test|vitest|jest|pytest|cargo test|go test|mocha)(?:$|[\s;&|])/i;
-const WRITE_RE = /(?:^|\s)>{1,2}\s*\S|\brm\s|\bmv\s|\bcp\s|\bmkdir\b|\btouch\b|npm install|git commit|git push|sed -i/;
+const WRITE_RE = /(?:^|\s)>{1,2}\s*\S|(?<![-\w])rm\s|(?<![-\w])mv\s|(?<![-\w])cp\s|\bmkdir\b|\btouch\b|npm install|git commit|git push|sed -i/;
 const PATH_RE = /[A-Za-z0-9_./\\-]+\.(?:ts|tsx|js|mjs|cjs|json|md|py|rs|go|css|html|yml|yaml|toml|txt|sh|ps1)/g;
 
 export function createLoopGuardState(): LoopGuardState {
@@ -183,8 +183,8 @@ export function extractSteps(messages: any[], windowSteps: number): StepRecord[]
 }
 
 export function jaccardSimilarity(a: string, b: string): number {
-  const left = new Set(a.toLowerCase().split(/\W+/).filter(Boolean));
-  const right = new Set(b.toLowerCase().split(/\W+/).filter(Boolean));
+  const left = new Set(a.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const right = new Set(b.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
   if (left.size === 0 && right.size === 0) return 0;
   let intersection = 0;
   for (const token of left) if (right.has(token)) intersection++;
@@ -284,7 +284,7 @@ export function shouldRunReview(
   if (!config.enabled) return { run: false, reason: "none" };
   if (signals.stepCount < config.minSteps) return { run: false, reason: "none" };
   if (step - state.lastReviewStep < config.cooldownSteps) return { run: false, reason: "none" };
-  if (signals.suspicion >= config.staticThreshold) return { run: true, reason: "suspicion" };
+  if (signals.suspicion > config.staticThreshold) return { run: true, reason: "suspicion" };
   if (round > 0 && round % config.backstopRounds === 0 && state.lastBackstopRound !== round) {
     return { run: true, reason: "backstop" };
   }
@@ -360,19 +360,57 @@ ${stepLines.join("\n")}`;
   return { systemPrompt, userPrompt };
 }
 
-export function parseVerdict(text: string): LoopVerdict | null {
+function extractFirstJsonObject(text: string): string | null {
   const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start) return null;
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+export function parseVerdict(text: string): LoopVerdict | null {
+  const json = extractFirstJsonObject(text);
+  if (!json) return null;
   let parsed: any;
   try {
-    parsed = JSON.parse(text.slice(start, end + 1));
+    parsed = JSON.parse(json);
   } catch {
     return null;
   }
   const status = parsed?.status;
   if (status !== "progressing" && status !== "looping" && status !== "stuck" && status !== "needs_user") return null;
-  const confidence = typeof parsed.confidence === "number" && Number.isFinite(parsed.confidence) ? parsed.confidence : 0;
+  const rawConfidence =
+    typeof parsed.confidence === "number"
+      ? parsed.confidence
+      : typeof parsed.confidence === "string"
+        ? Number(parsed.confidence)
+        : NaN;
+  const confidence = Number.isFinite(rawConfidence) ? rawConfidence : 0;
   return {
     status,
     confidence: Math.max(0, Math.min(1, confidence)),

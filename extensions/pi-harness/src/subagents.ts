@@ -306,7 +306,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
     ctx: any,
     agentName: string,
     task: string,
-    resolved: { agent?: AgentConfig; available: AgentConfig[]; cwd: string },
+    resolved: { agent?: AgentConfig; available: AgentConfig[]; cwd: string; cwdError?: string },
     step: number | undefined,
     signal: AbortSignal | undefined,
     onUpdate: ((partial: AgentToolResult<SubagentDetails>) => void) | undefined,
@@ -314,6 +314,9 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
   ): Promise<SingleResult> {
     if (signal?.aborted) {
       return createUnstartedResult(agentName, task, step, "aborted", "Subagent was aborted before starting");
+    }
+    if (resolved.cwdError) {
+      return createUnstartedResult(agentName, task, step, "failed", resolved.cwdError);
     }
     const agent = resolved.agent;
     if (!agent) {
@@ -407,6 +410,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           if (!eventMessage || !["user", "assistant", "toolResult"].includes(eventMessage.role)) return;
           const message = eventMessage as Message;
           currentResult.messages.push(message);
+          if (currentResult.messages.length > 500) currentResult.messages.shift();
           if (message.role === "assistant") {
             currentResult.usage.turns++;
             currentResult.usage.input += message.usage?.input ?? 0;
@@ -468,7 +472,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           for (const line of lines) processLine(line);
         });
         proc.stderr?.on("data", (data) => {
-          currentResult.stderr += data.toString();
+          if (currentResult.stderr.length < 65536) currentResult.stderr += data.toString();
         });
         proc.on("exit", () => {
           exited = true;
@@ -617,12 +621,22 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
       }
 
       const resolveAgent = (name: string, cwd?: string) => {
+        const base = path.resolve(ctx.cwd);
         const effectiveCwd = path.resolve(ctx.cwd, cwd ?? ".");
+        const rel = path.relative(base, effectiveCwd);
+        if (rel !== "" && (rel.startsWith("..") || path.isAbsolute(rel))) {
+          return {
+            agent: undefined,
+            available: [],
+            cwd: effectiveCwd,
+            cwdError: `Working directory must stay inside the project: ${cwd}`,
+          };
+        }
         const found = discoverAgents(effectiveCwd, requestedScope, allowProject);
         return { agent: found.agents.find((a) => a.name === name), available: found.agents, cwd: effectiveCwd };
       };
 
-      if (requestedScope !== "user" && params.confirmProjectAgents !== false && ctx.hasUI) {
+      if (requestedScope !== "user" && ctx.hasUI) {
         const projectAgents = agents.filter((a) => a.source === "project");
         if (projectAgents.length > 0) {
           const sources = projectAgents.map((a) => `- ${a.name}: ${a.filePath}`).join("\n");

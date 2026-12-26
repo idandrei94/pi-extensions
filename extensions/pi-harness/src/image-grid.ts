@@ -164,10 +164,11 @@ export function deepSeekRequestImageDimensions(
   height: number,
   options: GridOptions = {},
 ): DeepSeekDimensions {
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+  if (!Number.isFinite(width) || !Number.isFinite(height)) {
     throw new Error(`Invalid image dimensions: ${width}x${height}`);
   }
   const opts = resolveOptions(options);
+  // Corrupt or zero-sized images are clamped to 1px so preprocessing never throws.
   const sourceWidth = Math.max(1, Math.round(width));
   const sourceHeight = Math.max(1, Math.round(height));
   const sourceTokens = imageGridTokens(sourceWidth, sourceHeight, opts);

@@ -21,7 +21,7 @@ export class Semaphore {
   private readonly queue: Waiter[] = [];
 
   constructor(max: number) {
-    this.max = Math.max(1, Math.floor(max));
+    this.max = Math.max(0, Math.floor(max));
   }
 
   get stats(): SemaphoreStats {

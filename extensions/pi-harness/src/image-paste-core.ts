@@ -9,6 +9,8 @@ export interface PendingImage {
 
 
 const pending = new Map<number, PendingImage>();
+// Images whose token left the editor are kept here so an undo can restore them.
+const detached = new Map<number, PendingImage>();
 let nextId = 1;
 
 export const PREVIEW_COLS = 48;
@@ -32,11 +34,21 @@ export function pendingImageIds(): number[] {
 
 export function clearPendingImages(): void {
   pending.clear();
+  detached.clear();
 }
 
 export function syncPendingImages(text: string): void {
   for (const id of [...pending.keys()]) {
-    if (!text.includes(tokenFor(id))) pending.delete(id);
+    if (!text.includes(tokenFor(id))) {
+      detached.set(id, pending.get(id)!);
+      pending.delete(id);
+    }
+  }
+  for (const id of [...detached.keys()]) {
+    if (text.includes(tokenFor(id))) {
+      pending.set(id, detached.get(id)!);
+      detached.delete(id);
+    }
   }
 }
 
@@ -52,10 +64,10 @@ export function extractImagesFromText(text: string): {
 } {
   const images: { type: "image"; data: string; mimeType: string }[] = [];
   let out = text;
-  for (const id of [...pending.keys()].sort((a, b) => a - b)) {
+  for (const id of [...pending.keys(), ...detached.keys()].sort((a, b) => a - b)) {
     const token = tokenFor(id);
     if (!out.includes(token)) continue;
-    const image = pending.get(id)!;
+    const image = pending.get(id) ?? detached.get(id)!;
     images.push({ type: "image", data: image.data, mimeType: image.mimeType });
     out = out.split(token).join("");
   }

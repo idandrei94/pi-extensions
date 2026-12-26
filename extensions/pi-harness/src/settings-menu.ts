@@ -21,7 +21,7 @@ import {
 import { DEFAULT_CONFIG, type HarnessConfig } from "./config.ts";
 import { addPendingImage, pendingImageIds, pendingPreviewLines, readClipboardImage, syncPendingImages, tokenFor } from "./image-paste.ts";
 import { expandMarkerAt } from "./paste-expand.ts";
-import { addHistoryEntry, extractHistoryFromSession, loadHistory, saveHistory, setHistoryAgentDir } from "./prompt-history.ts";
+import { addHistoryEntry, extractHistoryFromSession, isInternalNudge, loadHistory, saveHistory, setHistoryAgentDir } from "./prompt-history.ts";
 import { wrapSubmit } from "./submit-intercept.ts";
 
 type SettingKind = "string" | "number" | "boolean" | "enum" | "list";
@@ -414,6 +414,74 @@ const SETTING_DEFS: SettingDef[] = [
     min: 1,
     defaultValue: DEFAULT_CONFIG.loopGuard.llmTimeoutMs,
   },
+  {
+    id: "harness.loopGuard.thinkingLoop.enabled",
+    category: "Loop guard",
+    label: "Thinking loop enabled",
+    description: "Detect repeated thinking during a single turn",
+    kind: "boolean",
+    defaultValue: DEFAULT_CONFIG.loopGuard.thinkingLoop.enabled,
+  },
+  {
+    id: "harness.loopGuard.thinkingLoop.sampleEveryChars",
+    category: "Loop guard",
+    label: "Thinking sample every chars",
+    description: "Characters of thinking between samples",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.thinkingLoop.sampleEveryChars,
+  },
+  {
+    id: "harness.loopGuard.thinkingLoop.windowWords",
+    category: "Loop guard",
+    label: "Thinking window words",
+    description: "Words in the rolling thinking window",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.thinkingLoop.windowWords,
+  },
+  {
+    id: "harness.loopGuard.thinkingLoop.ngramSize",
+    category: "Loop guard",
+    label: "Thinking n-gram size",
+    description: "n-gram size for the repeat-rate signal",
+    kind: "number",
+    integer: true,
+    min: 2,
+    defaultValue: DEFAULT_CONFIG.loopGuard.thinkingLoop.ngramSize,
+  },
+  {
+    id: "harness.loopGuard.thinkingLoop.threshold",
+    category: "Loop guard",
+    label: "Thinking threshold",
+    description: "Loop likelihood a sample must reach (0-1)",
+    kind: "number",
+    min: 0,
+    max: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.thinkingLoop.threshold,
+  },
+  {
+    id: "harness.loopGuard.thinkingLoop.sustainedSamples",
+    category: "Loop guard",
+    label: "Thinking sustained samples",
+    description: "Consecutive over-threshold samples before nudging",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.loopGuard.thinkingLoop.sustainedSamples,
+  },
+  {
+    id: "harness.loopGuard.thinkingLoop.cooldownSamples",
+    category: "Loop guard",
+    label: "Thinking cooldown samples",
+    description: "Samples to wait after a thinking nudge",
+    kind: "number",
+    integer: true,
+    min: 0,
+    defaultValue: DEFAULT_CONFIG.loopGuard.thinkingLoop.cooldownSamples,
+  },
 
   // Compaction
   {
@@ -529,8 +597,21 @@ function readSettingsFile(): Record<string, any> {
   }
 }
 
-function writeSettingsFile(settings: Record<string, any>): void {
-  fs.writeFileSync(settingsFilePath(), `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+function writeSettingsFile(settings: Record<string, any>): boolean {
+  const file = settingsFilePath();
+  if (fs.existsSync(file)) {
+    try {
+      JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+    } catch {
+      // Never overwrite an unparseable settings.json; back it up and refuse.
+      try {
+        fs.copyFileSync(file, `${file}.bak`);
+      } catch {}
+      return false;
+    }
+  }
+  fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+  return true;
 }
 
 function getPath(obj: any, dotted: string): any {
@@ -772,8 +853,9 @@ class HarnessSettingsComponent extends Container {
     if (error) return;
     const parsed = parseValue(def, newValue);
     setPath(this.settings, def.id, parsed);
-    writeSettingsFile(this.settings);
-    this.changed = true;
+    if (writeSettingsFile(this.settings)) {
+      this.changed = true;
+    }
   }
 }
 
@@ -873,7 +955,7 @@ class HarnessEditor extends CustomEditor {
       .map((block: any) => (block?.type === "text" && typeof block.text === "string" ? block.text : ""))
       .filter(Boolean)
       .join("\n");
-    if (text.trim()) this.recordHistory(text);
+    if (text.trim() && !isInternalNudge(text)) this.recordHistory(text);
   }
 
   private getHistory(): string[] {
@@ -1024,8 +1106,11 @@ async function openHarnessSettingsRpc(pi: ExtensionAPI, ctx: any): Promise<void>
       continue;
     }
     setPath(settings, def.id, parseValue(def, raw));
-    writeSettingsFile(settings);
-    changed = true;
+    if (writeSettingsFile(settings)) {
+      changed = true;
+    } else {
+      ctx.ui.notify("settings.json is not valid JSON; change was not saved.", "error");
+    }
   }
   if (changed) await reloadHarness(pi, ctx);
 }
