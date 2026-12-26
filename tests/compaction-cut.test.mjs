@@ -71,10 +71,17 @@ test("firstKeptAfterError skips past the deleted error entry", () => {
   assert.equal(firstKeptAfterError(entries, { triggerIndex: 0, triggerEntryId: "e1", errorAssistantEntryId: "e2" }), "e3");
 });
 
-test("firstKeptAfterError falls back to the trigger entry when the error is last", () => {
+test("firstKeptAfterError uses the deleted error entry when the error is last", () => {
   const entries = [
     entry("e1", { role: "user", content: "img" }),
     entry("e2", { role: "assistant", stopReason: "error" }),
   ];
-  assert.equal(firstKeptAfterError(entries, { triggerIndex: 0, triggerEntryId: "e1", errorAssistantEntryId: "e2" }), "e1");
+  // The error entry is deleted by a context_edit that follows the compaction,
+  // so the kept range is empty and the trigger message stays out of context.
+  assert.equal(firstKeptAfterError(entries, { triggerIndex: 0, triggerEntryId: "e1", errorAssistantEntryId: "e2" }), "e2");
+});
+
+test("firstKeptAfterError falls back to the trigger entry without an error entry", () => {
+  const entries = [entry("e1", { role: "user", content: "img" })];
+  assert.equal(firstKeptAfterError(entries, { triggerIndex: 0, triggerEntryId: "e1" }), "e1");
 });

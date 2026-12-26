@@ -87,13 +87,35 @@ try {
   check(searchEvents.some((e) => e.type === "tool_execution_start"), "searsearch tool called");
   check(searchEvents.some((e) => e.type === "tool_execution_end" && !e.isError), "searsearch succeeded");
 
-  ({ frames } = await client.promptAndSettle(
-    `Call the task tool with agent 'explore' and task 'Read ${path.join(projectDir, "AGENTS.md")} and return its first line exactly.' Do not read the file yourself. After the task returns, reply with the subagent's result.`,
-  ));
-  const taskEvents = toolEvents(frames, "task");
-  console.log("task events:", taskEvents.map((e) => ({ type: e.type, isError: e.isError })));
-  check(taskEvents.some((e) => e.type === "tool_execution_start"), "task tool called");
-  check(JSON.stringify(frames).includes("HOST_AGENTS_MARKER"), "subagent result contains AGENTS.md marker");
+  {
+    const mark = client.frames.length;
+    ({ frames } = await client.promptAndSettle(
+      `Call the task tool with agent 'explore' and task 'Read ${path.join(projectDir, "AGENTS.md")} and return its first line exactly.' Do not read the file yourself.`,
+    ));
+    const taskEvents = toolEvents(frames, "task");
+    console.log("task events:", taskEvents.map((e) => ({ type: e.type, isError: e.isError })));
+    check(taskEvents.some((e) => e.type === "tool_execution_start"), "task tool called");
+    check(
+      taskEvents.some((e) => e.type === "tool_execution_end" && !e.isError),
+      "task tool returns immediately",
+      taskEvents.map((e) => e.isError),
+    );
+    // The subagent runs in the background and pokes the session with a
+    // <subagent-result> message when it finishes.
+    const resultFrame = await client.waitForFrame(
+      (frame) =>
+        frame.type === "message_end" &&
+        frame.message?.role === "custom" &&
+        frame.message?.customType === "subagent-result",
+      300000,
+      mark,
+    );
+    check(
+      JSON.stringify(resultFrame.message?.content ?? "").includes("HOST_AGENTS_MARKER"),
+      "subagent result contains AGENTS.md marker",
+      JSON.stringify(resultFrame.message?.content ?? "").slice(0, 200),
+    );
+  }
 
   ({ frames } = await client.promptAndSettle("What color is this image? Reply with one word.", {
     images: [{ type: "image", data: RED_PNG, mimeType: "image/png" }],

@@ -42,7 +42,8 @@
       "maxConcurrency": 2,
       "maxParallelTasks": 8,
       "allowProjectAgents": false,
-      "timeoutMs": 600000,
+      "healthCheckIntervalMs": 300000,
+      "hardTimeoutMs": 1800000,
       "defaultModel": "tirith/deepseek-v4.1-flash-400k",
       "defaultThinking": "high"
     },

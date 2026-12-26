@@ -115,6 +115,16 @@ function check(ok, label, detail) {
   if (!ok) failures.push(label);
 }
 
+async function waitFor(fn, timeoutMs = 30000, intervalMs = 150) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const value = await fn();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return undefined;
+}
+
 function systemTextFromRequest(body) {
   const sys = body.messages?.find((m) => m.role === "system" || m.role === "developer");
   return typeof sys?.content === "string" ? sys.content : JSON.stringify(sys?.content ?? "");
@@ -506,6 +516,13 @@ async function scenarioSubagents() {
     const taskEvents = toolEvents(frames, "task");
     console.log("task events:", taskEvents.map((e) => ({ type: e.type, isError: e.isError })));
     check(taskEvents.some((e) => e.type === "tool_execution_end" && !e.isError), "parallel task tool succeeded");
+    const startedFrame = taskEvents.find((e) => e.type === "tool_execution_end");
+    check(
+      /Started 3 subagents in parallel/.test(JSON.stringify(startedFrame?.result ?? "")),
+      "parallel task tool returns immediately with ids",
+      startedFrame?.result,
+    );
+    await waitFor(() => server.requests.some((r) => allMessageText(r.body).includes("<subagent-group-result")), 30000);
     check(maxActiveChildren === 2, "max concurrent subagents is 2", maxActiveChildren);
     check(childRequests.length === 3, "three child agents ran", childRequests.length);
     const child0 = childRequests[0];
@@ -516,6 +533,7 @@ async function scenarioSubagents() {
 
     const beforeImpl = childRequests.length;
     await client.promptAndSettle("Run implementer task.");
+    await waitFor(() => childRequests.length > beforeImpl, 30000);
     const implRequests = childRequests.slice(beforeImpl);
     check(implRequests.length === 1, "implementer child ran", implRequests.length);
     const impl = implRequests[0];

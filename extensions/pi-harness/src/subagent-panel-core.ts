@@ -24,6 +24,8 @@ export function statusGlyph(status: SubagentStatus): string {
       return "✕";
     case "aborted":
       return "■";
+    case "timed_out":
+      return "⏱";
     default:
       return "·";
   }
@@ -47,7 +49,7 @@ export function formatAgentStats(record: SubagentRecord, now: number): string {
   const input = record.usage?.input ?? 0;
   const output = record.usage?.output ?? 0;
   if (input || output) parts.push(`↑${formatTokens(input)} ↓${formatTokens(output)}`);
-  parts.push(formatElapsed(record.startedAt, record.endedAt, now));
+  parts.push(formatElapsed(record.runningAt ?? record.startedAt, record.endedAt, now));
   if (record.model) parts.push(record.model);
   return parts.join(" · ");
 }

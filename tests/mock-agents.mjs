@@ -80,6 +80,16 @@ function check(ok, label, detail) {
   if (!ok) failures.push(label);
 }
 
+async function waitFor(fn, timeoutMs = 30000, intervalMs = 150) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const value = await fn();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return undefined;
+}
+
 async function scenarioAgentsPanel() {
   console.log("\n=== Scenario: /agents lists subagents and shows compact activity ===");
   let childToolCalled = false;
@@ -132,6 +142,9 @@ async function scenarioAgentsPanel() {
   try {
     await client.start();
     await client.promptAndSettle("Run a task.");
+    // The task tool returns immediately; the subagent runs in the background
+    // and the session is poked when it finishes.
+    await waitFor(() => notifyMessages(client.frames).some((m) => /Explore finished · Inspect/.test(m)), 30000);
     const finishNotices = notifyMessages(client.frames);
     check(finishNotices.some((m) => /Explore finished · Inspect/.test(m)), "finish notice shown", finishNotices);
 

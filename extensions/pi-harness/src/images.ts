@@ -6,6 +6,7 @@ import { hashImage, messageKeyFor } from "./image-keys.ts";
 import {
   clearPendingImageError,
   hasPendingImageError,
+  markImageErrorCompactionCompleted,
   setPendingImageError,
   wasImageErrorCompactionCompleted,
 } from "./image-error-state.ts";
@@ -309,6 +310,9 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
     if (!trigger) return;
     const firstKeptEntryId = firstKeptAfterError(branch, trigger);
     if (!firstKeptEntryId) return;
+    // The boundary commit does not emit `session_compact`, so clear the pending
+    // flag here or the fallback runs again on the next settle.
+    markImageErrorCompactionCompleted();
     return {
       entries: [
         ...event.entries,

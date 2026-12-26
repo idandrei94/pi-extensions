@@ -74,3 +74,35 @@ test("unknown thinking level falls back to the default", () => {
   const config = normalizeConfig(DEFAULT_CONFIG, { subagents: { defaultThinking: "turbo" } }, {});
   assert.equal(config.subagents.defaultThinking, DEFAULT_CONFIG.subagents.defaultThinking);
 });
+
+test("subagent timeouts default to 5 min health checks and a 30 min hard timeout", () => {
+  assert.equal(DEFAULT_CONFIG.subagents.healthCheckIntervalMs, 300000);
+  assert.equal(DEFAULT_CONFIG.subagents.hardTimeoutMs, 1800000);
+  const config = normalizeConfig(DEFAULT_CONFIG, {}, {});
+  assert.equal(config.subagents.healthCheckIntervalMs, 300000);
+  assert.equal(config.subagents.hardTimeoutMs, 1800000);
+});
+
+test("legacy subagents.timeoutMs maps to hardTimeoutMs when hardTimeoutMs is absent", () => {
+  const config = normalizeConfig(DEFAULT_CONFIG, { subagents: { timeoutMs: 600000 } }, {});
+  assert.equal(config.subagents.hardTimeoutMs, 600000);
+  assert.equal(config.subagents.healthCheckIntervalMs, 300000);
+});
+
+test("hardTimeoutMs wins over legacy timeoutMs when both are present", () => {
+  const config = normalizeConfig(DEFAULT_CONFIG, { subagents: { timeoutMs: 600000, hardTimeoutMs: 900000 } }, {});
+  assert.equal(config.subagents.hardTimeoutMs, 900000);
+});
+
+test("subagent timeout values are clamped", () => {
+  const low = normalizeConfig(DEFAULT_CONFIG, { subagents: { hardTimeoutMs: 0, healthCheckIntervalMs: 0 } }, {});
+  assert.equal(low.subagents.hardTimeoutMs, 1000);
+  assert.equal(low.subagents.healthCheckIntervalMs, 1000);
+  const high = normalizeConfig(
+    DEFAULT_CONFIG,
+    { subagents: { hardTimeoutMs: 999999999, healthCheckIntervalMs: 999999999 } },
+    {},
+  );
+  assert.equal(high.subagents.hardTimeoutMs, 86400000);
+  assert.equal(high.subagents.healthCheckIntervalMs, 3600000);
+});

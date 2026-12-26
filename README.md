@@ -77,16 +77,22 @@ models.
   subagent, `esc` goes back/closes. The footer shows `⠖ N agents` while
   subagents run, and a finished subagent posts `↳ Agent finished · task`.
   RPC mode uses a select/notify fallback.
-- **Subagents:** `task` tool with single/parallel/chain modes. A shared FIFO
-  semaphore enforces `harness.subagents.maxConcurrency` (default 2); extras
-  queue. Agents load from `~/.pi/agent/agents` only by default; project agents
-  require `harness.subagents.allowProjectAgents` and project trust, and the
-  confirmation dialog cannot be disabled by the model. A `cwd` outside the
-  project is rejected. Subagent children run on `deepseek-v4.1-flash-400k` with
-  thinking high; `implementer` runs thinking off. Recursion depth is 1 (child
-  does not register `task`). A child that runs longer than
-  `harness.subagents.timeoutMs` (default 600000) is killed; abort kills the
-  descendant process tree.
+- **Subagents:** `task` tool (start/list/output/abort) with
+  single/parallel/chain modes. It is non-blocking: `start` validates, spawns the
+  child, and returns ids immediately. A shared FIFO semaphore enforces
+  `harness.subagents.maxConcurrency` (default 2); extras queue and the session
+  is poked with `<subagent-started>` when a queued subagent starts. While a
+  subagent runs the session is woken every `healthCheckIntervalMs` (default
+  5 min) with `<subagent-health>`; subagents have a hard timeout of
+  `hardTimeoutMs` (default 30 min). A finished subagent wakes the session with
+  `<subagent-result>`, and a parallel group or chain sends one
+  `<subagent-group-result>` when it is fully done. Agents load from
+  `~/.pi/agent/agents` only by default; project agents require
+  `harness.subagents.allowProjectAgents` and project trust, and the confirmation
+  dialog cannot be disabled by the model. A `cwd` outside the project is
+  rejected. Subagent children run on `deepseek-v4.1-flash-400k` with thinking
+  high; `implementer` runs thinking off. Recursion depth is 1 (child does not
+  register `task`). Abort kills the descendant process tree.
 - **Theme:** `themes/forest.json` is a dark green theme centered on `#0f5930`,
   built from the Refactoring UI palette 20 (green, cool-grey, light-blue,
   purple, red, yellow). `settings.json` sets `"theme": "forest"`. Install
@@ -216,7 +222,7 @@ Custom harness settings live under `harness` in `settings.json`:
 ```json
 {
   "harness": {
-    "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false, "timeoutMs": 600000 },
+    "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false, "healthCheckIntervalMs": 300000, "hardTimeoutMs": 1800000 },
     "jobs": { "maxConcurrency": 4, "healthCheckIntervalMs": 300000, "hardTimeoutMs": 1800000, "maxOutputBytes": 262144 },
     "images": { "budget": 32, "evictionStepPercent": 25, "maxImagesPerPrompt": 10 },
     "goal": { "maxStalls": 3, "maxObjective": 4000 },

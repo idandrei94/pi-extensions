@@ -555,3 +555,42 @@
   - Pure modules are testable in plain Node; Pi-dependent wiring stays thin.
   - Subagent status is persisted in the usage `note` field (`agent|status`) so
     metrics reconstruct completed/failed counts after reload.
+
+## ADR-033: Non-blocking subagents with health pokes
+
+- **Status:** accepted
+- **Context:** Subagents were killed after `harness.subagents.timeoutMs`
+  (default 600000 ms = 10 min) because `task` ran the child synchronously and
+  held the main agent turn for the whole run. Long subagent runs were therefore
+  capped at 10 minutes and could not be observed or steered while running. The
+  user wants subagents to behave like background jobs: no short timeout, a
+  5-minute health poke on the main agent, and a finish notification.
+- **Decision:** make `task` non-blocking, mirroring the `job` tool.
+  - Config: replace `subagents.timeoutMs` with `subagents.healthCheckIntervalMs`
+    (default 300000 = 5 min) and `subagents.hardTimeoutMs` (default 1800000 =
+    30 min). An existing `timeoutMs` is mapped to `hardTimeoutMs` when
+    `hardTimeoutMs` is absent. Both clamp to `1000..86400000`.
+  - Tool: `task` gains `action: "start" | "list" | "output" | "abort"` and `id`.
+    `start` validates synchronously (project agents, mode count, unknown agent,
+    cwd containment, parallel limit) and returns ids immediately. The child
+    runs in the background.
+  - Messages: `<subagent-started>` when a queued subagent starts,
+    `<subagent-health>` every `healthCheckIntervalMs` while running,
+    `<subagent-result>` when a subagent finishes, and
+    `<subagent-group-result>` when a parallel group or chain is fully done.
+    Delivery uses the same `pi.sendMessage(..., { triggerTurn: true })` helper
+    as jobs.
+  - Registry: add `timed_out` to `SubagentStatus` and `runningAt` to
+    `SubagentRecord` so elapsed excludes queue time.
+  - Remove the unused `blocking` agent frontmatter field.
+- **Consequences:**
+  - Subagents are no longer killed at 10 minutes; the default hard timeout is
+    30 minutes, matching jobs.
+  - The main agent turn is no longer held by a subagent run.
+  - Live progress is no longer streamed into the tool result (`onUpdate` is
+    gone). Progress is visible in `/agents` and in the health pokes, which
+    carry turns and token usage.
+  - The tool-call abort signal no longer reaches the child. Abort is via the
+    `abort` action or the `/agents` panel `x` key.
+  - Chain steps start one at a time in the background; the chain reports the
+    first step id immediately and the group result lists every step id.

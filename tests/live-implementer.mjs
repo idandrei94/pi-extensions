@@ -16,21 +16,40 @@ delete env.CURL_CA_BUNDLE;
 const client = new PiRpcClient({ command: process.execPath, args: [cli, "--mode", "rpc", "--no-session"], cwd: projectDir, env });
 try {
   await client.start();
+  const mark = client.frames.length;
   const { frames } = await client.promptAndSettle(
-    `Call the task tool with agent 'implementer' and task 'Create ${targetFile} containing exactly IMPLEMENTER_OK (no extra text). Then reply with the subagent result.' Do not create the file yourself.`,
+    `Call the task tool with agent 'implementer' and task 'Create ${targetFile} containing exactly IMPLEMENTER_OK (no extra text).' Do not create the file yourself.`,
     { timeoutMs: 300000 },
   );
   const taskEvents = toolEvents(frames, "task");
   const end = taskEvents.find((e) => e.type === "tool_execution_end");
   console.log("task end isError:", end?.isError);
   console.log("task result:", JSON.stringify(end?.result).slice(0, 600));
+  // The task tool returns immediately; the subagent runs in the background and
+  // pokes the session with a <subagent-result> message when it finishes.
+  const resultFrame = await client.waitForFrame(
+    (frame) =>
+      frame.type === "message_end" &&
+      frame.message?.role === "custom" &&
+      frame.message?.customType === "subagent-result",
+    300000,
+    mark,
+  );
+  const resultText = JSON.stringify(resultFrame.message?.content ?? "");
+  console.log("subagent result:", resultText.slice(0, 400));
   const fileContent = fs.existsSync(targetFile) ? fs.readFileSync(targetFile, "utf8").trim() : undefined;
   console.log("file content:", JSON.stringify(fileContent));
-  const texts = assistantTexts(frames).join("\n");
+  // Wait for the poke turn to settle so the assistant reply is captured.
+  const resultIndex = client.frames.indexOf(resultFrame);
+  await client.waitForFrame((frame) => frame.type === "agent_settled", 300000, resultIndex + 1);
+  const texts = assistantTexts(client.framesSince(mark)).join("\n");
   console.log("assistant text:", texts.trim().slice(0, 300));
-  const details = end?.result?.details;
-  const usage = details?.results?.[0]?.usage;
-  console.log("subagent usage:", usage);
+  const entries = await client.send({ id: "entries", type: "get_entries" });
+  const usageEntry = (entries.data?.entries ?? []).find(
+    (e) => e.type === "usage" && e.kind === "subagent" && String(e.note ?? "").startsWith("implementer|"),
+  );
+  console.log("subagent usage entry:", JSON.stringify(usageEntry ?? null).slice(0, 400));
+  const usage = usageEntry?.usage;
   const ok =
     fileContent === "IMPLEMENTER_OK" &&
     end &&

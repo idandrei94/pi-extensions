@@ -3,7 +3,7 @@
  * children start, stream, and finish; the `/agents` panel reads them.
  */
 
-export type SubagentStatus = "pending" | "queued" | "running" | "completed" | "failed" | "aborted";
+export type SubagentStatus = "pending" | "queued" | "running" | "completed" | "failed" | "aborted" | "timed_out";
 
 export interface SubagentUsage {
   input: number;
@@ -25,6 +25,7 @@ export interface SubagentRecord {
   usage: SubagentUsage;
   messages: any[];
   startedAt: number;
+  runningAt?: number;
   endedAt?: number;
   errorMessage?: string;
   step?: number;

@@ -21,7 +21,8 @@ export interface HarnessConfig {
     maxConcurrency: number;
     maxParallelTasks: number;
     allowProjectAgents: boolean;
-    timeoutMs: number;
+    healthCheckIntervalMs: number;
+    hardTimeoutMs: number;
     defaultModel: string;
     defaultThinking: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   };
@@ -98,7 +99,8 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     maxConcurrency: 2,
     maxParallelTasks: 8,
     allowProjectAgents: false,
-    timeoutMs: 600000,
+    healthCheckIntervalMs: 300000,
+    hardTimeoutMs: 1800000,
     defaultModel: "tirith/deepseek-v4.1-flash-400k",
     defaultThinking: "high",
   },
@@ -212,7 +214,8 @@ function applyClamps(config: HarnessConfig): void {
 
   clampField(config.subagents, "maxConcurrency", 1, 32, d.subagents.maxConcurrency);
   clampField(config.subagents, "maxParallelTasks", 1, 32, d.subagents.maxParallelTasks);
-  clampField(config.subagents, "timeoutMs", 1000, 3_600_000, d.subagents.timeoutMs);
+  clampField(config.subagents, "healthCheckIntervalMs", 1000, 3_600_000, d.subagents.healthCheckIntervalMs);
+  clampField(config.subagents, "hardTimeoutMs", 1000, 86_400_000, d.subagents.hardTimeoutMs);
   if (!THINKING_LEVELS.includes(config.subagents.defaultThinking as any)) {
     config.subagents.defaultThinking = d.subagents.defaultThinking;
   }
@@ -307,13 +310,27 @@ function deriveModelIds(config: HarnessConfig): void {
   }
 }
 
+/**
+ * Older settings used `subagents.timeoutMs` as the kill timer. Map it to
+ * `hardTimeoutMs` when the new key is absent so existing configs keep working.
+ */
+function migrateSubagentTimeout(custom: unknown): unknown {
+  if (!isPlainObject(custom)) return custom;
+  const subagents = custom.subagents;
+  if (!isPlainObject(subagents)) return custom;
+  if (subagents.hardTimeoutMs !== undefined) return custom;
+  if (subagents.timeoutMs === undefined) return custom;
+  const { timeoutMs, ...rest } = subagents;
+  return { ...custom, subagents: { ...rest, hardTimeoutMs: timeoutMs } };
+}
+
 /** Clone defaults, merge user settings, clamp everything, then apply env overrides. */
 export function normalizeConfig(
   defaults: HarnessConfig,
   custom: unknown,
   env: Record<string, string | undefined> = {},
 ): HarnessConfig {
-  const config = deepMergeConfig(structuredClone(defaults), custom);
+  const config = deepMergeConfig(structuredClone(defaults), migrateSubagentTimeout(custom));
   applyClamps(config);
   applyEnvOverrides(config, env);
   deriveModelIds(config);

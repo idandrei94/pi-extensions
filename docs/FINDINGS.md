@@ -530,6 +530,14 @@ fixed these findings:
   steered without switching to `--mode rpc`.
 - The `/agents` panel reads an in-memory registry updated by `subagents.ts`;
   the RPC fallback uses `ctx.ui.select` + `ctx.ui.notify`.
+- `task` is non-blocking: it validates synchronously, registers the record, and
+  returns ids immediately. The child runs in the background and the session is
+  poked with `<subagent-started>`, `<subagent-health>` (every 5 minutes),
+  `<subagent-result>`, and `<subagent-group-result>` messages.
+- Subagent elapsed time is measured from `runningAt` (when the semaphore slot is
+  acquired), not `startedAt`, so queue time is excluded.
+- `pi.sendMessage(..., { triggerTurn: true })` works from a timer callback after
+  the tool returned, as long as the `ctx` captured in `execute` is kept.
 
 ## Background jobs
 
@@ -610,3 +618,17 @@ all pass: `live-smoke`, `live-image-error`, `live-implementer`,
 - `--cacert` / Node `ca:` replace the default root store. Append the private CA
   to `tls.rootCertificates` and try curl without `--cacert` first so public-CA
   endpoints still work.
+
+## Image-error compaction fixes
+
+- The `agent_before_settle` fallback commits entries via `_commitBoundaryDrafts`,
+  which emits `entry_appended` only. It never emits `session_compact`, so the
+  pending image-error flag was never cleared and the fallback ran twice (two
+  compaction entries and two `context_edit` entries). Clear the flag when the
+  fallback returns its entries.
+- `firstKeptAfterError` fell back to the trigger entry when the error assistant
+  entry was the last entry. `buildContextEntries` then kept the trigger message
+  (with its images replaced by eviction placeholders), so the retry request
+  still contained the error-triggering prompt text. The fallback now uses the
+  error assistant entry id, which the following `context_edit` deletes, leaving
+  an empty kept range.

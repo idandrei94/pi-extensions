@@ -212,8 +212,9 @@ async function scenarioGoalToolPause() {
 // Scenario 4: subagent has a timeout for a hung child
 // ---------------------------------------------------------------------------
 async function scenarioSubagentTimeout() {
-  console.log("\n=== Scenario 4: subagent has a timeout for a hung child ===");
+  console.log("\n=== Scenario 4: subagent has a hard timeout for a hung child ===");
   let childRequested = false;
+  let taskCalled = false;
   const server = await startMockServer((record) => {
     const body = record.body;
     const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
@@ -223,13 +224,14 @@ async function scenarioSubagentTimeout() {
       return new Promise(() => {});
     }
     const allText = allMessageText(body);
-    if (allText.includes("Timeout test")) {
+    if (!taskCalled && allText.includes("Timeout test")) {
+      taskCalled = true;
       return { toolCalls: [{ id: "call_task_timeout", name: "task", arguments: { agent: "explore", task: "Hang" } }] };
     }
     return { content: "MAIN_DONE" };
   });
   const agentDir = makeAgentDir("agent-timeout", {
-    harness: { subagents: { timeoutMs: 3000 } },
+    harness: { subagents: { hardTimeoutMs: 3000 } },
   });
   const projectDir = makeProjectDir("project-timeout");
   const client = rpcClient(agentDir, projectDir, server.url);
@@ -237,10 +239,18 @@ async function scenarioSubagentTimeout() {
     await client.start();
     await client.send({ id: "timeout", type: "prompt", message: "Timeout test." });
     await waitFor(() => childRequested, 10000);
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-    const taskEvents = toolEvents(client.frames, "task");
-    const ended = taskEvents.some((e) => e.type === "tool_execution_end");
-    check(ended, "task tool times out a hung child", { ended, childRequested });
+    const timedOut = await waitFor(
+      () =>
+        server.requests.find((r) => {
+          const text = allMessageText(r.body);
+          return text.includes("<subagent-result") && text.includes('state="timed_out"');
+        }),
+      15000,
+    );
+    check(Boolean(timedOut), "hung subagent is killed by the hard timeout and reported", {
+      childRequested,
+      timedOut: Boolean(timedOut),
+    });
     await client.send({ id: "abort", type: "abort" });
   } finally {
     await client.close();
@@ -254,7 +264,9 @@ async function scenarioSubagentTimeout() {
 async function scenarioOrphan() {
   console.log("\n=== Scenario 5: aborted subagent does not leave orphan processes ===");
   let childRequested = false;
-  const server = await startMockServer((record) => {
+  let taskCalled = false;
+  let abortCalled = false;
+  const server = await startMockServer(async (record) => {
     const body = record.body;
     const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
     const lastText = contentTextOf(lastUser);
@@ -263,8 +275,16 @@ async function scenarioOrphan() {
       return { toolCalls: [{ id: "call_bash_sleep", name: "bash", arguments: { command: "sleep 300" } }] };
     }
     const allText = allMessageText(body);
-    if (allText.includes("Orphan test")) {
+    if (!taskCalled && allText.includes("Orphan test")) {
+      taskCalled = true;
       return { toolCalls: [{ id: "call_task_orphan", name: "task", arguments: { agent: "explore", task: "Spawn" } }] };
+    }
+    // The task tool returns immediately with an id; abort it through the tool.
+    const idMatch = allText.match(/Started subagent (\S+)/);
+    if (idMatch && !abortCalled) {
+      abortCalled = true;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return { toolCalls: [{ id: "call_task_abort", name: "task", arguments: { action: "abort", id: idMatch[1] } }] };
     }
     return { content: "MAIN_DONE" };
   });
@@ -275,9 +295,8 @@ async function scenarioOrphan() {
     await client.start();
     await client.send({ id: "orphan", type: "prompt", message: "Orphan test." });
     await waitFor(() => childRequested, 10000);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    await client.send({ id: "abort", type: "abort" });
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await waitFor(() => abortCalled, 10000);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
     let pgrep = "";
     try {
       // The bracket avoids matching the pgrep command line itself.
