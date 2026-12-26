@@ -122,8 +122,20 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
   let continuationTimer: ReturnType<typeof setTimeout> | undefined;
   let postCompactTimer: ReturnType<typeof setTimeout> | undefined;
 
+  let lastPersistedObjective: string | undefined;
   const persist = () => {
-    pi.appendEntry("goal-state", { goal: goal ?? null });
+    if (!goal) {
+      pi.appendEntry("goal-state", { goal: null });
+      lastPersistedObjective = undefined;
+    } else {
+      // Omit the objective when it is unchanged so the session file does not
+      // repeat up to 4000 chars on every round.
+      const sameObjective = goal.objective === lastPersistedObjective;
+      pi.appendEntry("goal-state", {
+        goal: sameObjective ? { ...goal, objective: undefined } : goal,
+      });
+      lastPersistedObjective = goal.objective;
+    }
     pi.events.emit("goal:changed", goal ?? null);
   };
 
@@ -138,12 +150,22 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
     for (const entry of branch) {
       if (entry.type === "custom" && entry.customType === "goal-state") {
         const data = entry.data as { goal?: GoalState | null } | GoalState | null | undefined;
-        if (data && typeof data === "object" && "goal" in data) latest = data.goal ?? undefined;
-        else if (data && typeof data === "object" && "objective" in data) latest = data as GoalState;
-        else latest = undefined;
+        if (data && typeof data === "object" && "goal" in data) {
+          if (data.goal === null) {
+            latest = undefined;
+          } else if (data.goal && typeof data.goal === "object") {
+            const objective = data.goal.objective ?? latest?.objective;
+            latest = objective === undefined ? data.goal : { ...data.goal, objective };
+          }
+        } else if (data && typeof data === "object" && "objective" in data) {
+          latest = data as GoalState;
+        } else {
+          latest = undefined;
+        }
       }
     }
     goal = latest ? normalizeGoalState(latest) : undefined;
+    lastPersistedObjective = goal?.objective;
   };
 
   const sendGoalMessage = (ctx: any, customType: string, content: string) => {

@@ -339,6 +339,8 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
     };
 
     const recordId = `${agentName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const abortController = new AbortController();
+    const combinedSignal = signal ? AbortSignal.any([signal, abortController.signal]) : abortController.signal;
     registerSubagent({
       id: recordId,
       agent: agentName,
@@ -350,6 +352,8 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
       startedAt: Date.now(),
       step,
     });
+    // Allow aborting while queued, before the process exists.
+    updateSubagent(recordId, { abort: () => abortController.abort() });
 
     const emitUpdate = () => {
       updateSubagent(recordId, {
@@ -368,9 +372,9 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
     emitUpdate();
     let release: (() => void) | undefined;
     try {
-      release = await semaphore.acquire(signal);
+      release = await semaphore.acquire(combinedSignal);
     } catch (error) {
-      currentResult.status = signal?.aborted ? "aborted" : "failed";
+      currentResult.status = combinedSignal.aborted ? "aborted" : "failed";
       currentResult.errorMessage = error instanceof Error ? error.message : String(error);
       emitUpdate();
       return currentResult;
@@ -448,7 +452,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           if (killTimer) clearTimeout(killTimer);
           if (graceTimer) clearTimeout(graceTimer);
           if (timeoutTimer) clearTimeout(timeoutTimer);
-          if (signal) signal.removeEventListener("abort", abortProcess);
+          if (combinedSignal) combinedSignal.removeEventListener("abort", abortProcess);
           resolve(result);
         };
         const killTree = (sig: NodeJS.Signals) => {
@@ -514,9 +518,9 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         });
         proc.on("error", (error) => finish({ code: null, signal: null, spawnError: error }));
 
-        if (signal) {
-          if (signal.aborted) abortProcess();
-          else signal.addEventListener("abort", abortProcess, { once: true });
+        if (combinedSignal) {
+          if (combinedSignal.aborted) abortProcess();
+          else combinedSignal.addEventListener("abort", abortProcess, { once: true });
         }
       });
 
