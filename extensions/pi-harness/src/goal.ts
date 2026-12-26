@@ -232,8 +232,9 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
     runStartTime = Date.now();
   });
 
-  pi.on("tool_execution_end", async () => {
-    sawToolActivity = true;
+  pi.on("tool_execution_end", async (event) => {
+    // Goal bookkeeping tools do not count as progress.
+    if (event.toolName !== "goal") sawToolActivity = true;
   });
 
   pi.on("message_end", async (event, ctx) => {
@@ -274,7 +275,13 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
     const elapsedSeconds = runStartTime > 0 ? (Date.now() - runStartTime) / 1000 : 0;
     goal = recordGoalUsage(goal, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, elapsedSeconds, Date.now());
 
-    goal = recordGoalActivity(goal, sawToolActivity, undefined, config.goal.maxStalls, Date.now());
+    goal = recordGoalActivity(
+      goal,
+      sawToolActivity,
+      sawToolActivity ? undefined : "no new tool activity",
+      config.goal.maxStalls,
+      Date.now(),
+    );
     if (goal.status !== "active") {
       persist();
       updateFooter(ctx);

@@ -111,14 +111,26 @@ export function recordGoalUsage(
 }
 
 export function normalizeGoalState(state: GoalState): GoalState {
-  // Old sessions may persist the removed "budget-limited" status. Treat it as
-  // paused so status, footer and /goal resume all behave sensibly.
-  if ((state.status as string) !== "budget-limited") return state;
-  return {
+  const base: GoalState = {
     ...state,
-    status: "paused",
-    reason: "Legacy token-budget state; use /goal resume to continue.",
+    rounds: Number.isFinite(state.rounds) ? state.rounds : 0,
+    stalls: Number.isFinite(state.stalls) ? state.stalls : 0,
+    tokensUsed: Number.isFinite(state.tokensUsed) ? state.tokensUsed : 0,
+    timeUsedSeconds: Number.isFinite(state.timeUsedSeconds) ? state.timeUsedSeconds : 0,
   };
+  // Old sessions may persist removed statuses. Treat them as paused so status,
+  // footer and /goal resume all behave sensibly.
+  const status = base.status as string;
+  if (status === "budget-limited" || status === "dropped") {
+    return {
+      ...base,
+      status: "paused",
+      reason: status === "budget-limited"
+        ? "Legacy token-budget state; use /goal resume to continue."
+        : "Legacy dropped state; use /goal resume to continue.",
+    };
+  }
+  return base;
 }
 
 export function canContinueGoal(state: GoalState | undefined): boolean {
