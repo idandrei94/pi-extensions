@@ -20,3 +20,7 @@
 - [ ] Bad section shapes fall back to defaults instead of throwing.
 - [ ] Env overrides respect the same min/max as settings.
 - [ ] Missing API key surfaces a clear error, not Bearer N/A.
+
+## Comments
+
+- The default `apiKey` was reverted to the `N/A` sentinel: Pi refuses to register the provider when the key resolves to undefined, and StrixFold accepts `Bearer N/A`. `TIRITH_API_KEY` / `PI_HARNESS_API_KEY` env vars still override it when set. Verified live: provider registers and requests work with no key.
