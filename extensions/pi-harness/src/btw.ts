@@ -64,7 +64,8 @@ export class BtwAnswerView implements Component {
   }
 
   private visibleRows(): number {
-    return Math.max(1, this.maxHeight - BTW_CHROME_LINES - 2);
+    // 2 border rows + 2 padding rows.
+    return Math.max(1, this.maxHeight - BTW_CHROME_LINES - 4);
   }
 
   private invalidateCache(): void {
@@ -99,7 +100,7 @@ export class BtwAnswerView implements Component {
   render(width: number): string[] {
     if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
 
-    const innerWidth = Math.max(1, width - 2);
+    const innerWidth = Math.max(1, width - 4);
     this.bodyLines = this.markdown.render(innerWidth);
     const view = renderBtwView({
       width: innerWidth,
@@ -112,8 +113,9 @@ export class BtwAnswerView implements Component {
       truncate: truncateToWidth,
     });
     this.scrollTop = view.scrollTop;
+    const padded = view.lines.map((line) => truncateToWidth(line, innerWidth, "...", true));
     this.cachedWidth = width;
-    this.cachedLines = frameLines(view.lines, width, (text: string) => this.theme.fg("dim", text));
+    this.cachedLines = frameLines(padded, width, (text: string) => this.theme.fg("dim", text), { padding: 1 });
     return this.cachedLines;
   }
 

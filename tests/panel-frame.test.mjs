@@ -15,3 +15,13 @@ test("frameLines applies the border color function to each segment", () => {
 test("frameLines handles an empty body", () => {
   assert.deepEqual(frameLines([], 3, (text) => text), ["███", "███"]);
 });
+
+test("frameLines adds a row and column of padding when asked", () => {
+  const lines = frameLines(["ab", "cd"], 6, (text) => text, { padding: 1 });
+  assert.deepEqual(lines, ["██████", "█    █", "█ ab █", "█ cd █", "█    █", "██████"]);
+});
+
+test("frameLines padding keeps the border color function on each segment", () => {
+  const lines = frameLines(["ab"], 6, (text) => `[${text}]`, { padding: 1 });
+  assert.deepEqual(lines, ["[██████]", "[█    █]", "[█] ab [█]", "[█    █]", "[██████]"]);
+});

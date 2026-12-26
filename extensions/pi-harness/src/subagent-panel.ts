@@ -60,7 +60,8 @@ class SubagentPanelComponent implements Component {
   private visibleRows(chromeLines: number): number {
     const rows = this.tui?.terminal?.rows ?? 24;
     const maxHeight = Math.max(6, Math.min(Math.floor(rows * 0.7), rows - 2));
-    return Math.max(1, maxHeight - chromeLines - 2);
+    // 2 border rows + 2 padding rows.
+    return Math.max(1, maxHeight - chromeLines - 4);
   }
 
   private currentRecords(): SubagentRecord[] {
@@ -69,10 +70,11 @@ class SubagentPanelComponent implements Component {
 
   render(width: number): string[] {
     if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
-    const innerWidth = Math.max(1, width - 2);
+    const innerWidth = Math.max(1, width - 4);
     const lines = this.mode === "detail" ? this.renderDetail(innerWidth) : this.renderList(innerWidth);
+    const padded = lines.map((line) => truncateToWidth(line, innerWidth, "...", true));
     this.cachedWidth = width;
-    this.cachedLines = frameLines(lines, width, (text: string) => this.theme.fg("dim", text));
+    this.cachedLines = frameLines(padded, width, (text: string) => this.theme.fg("dim", text), { padding: 1 });
     return this.cachedLines;
   }
 

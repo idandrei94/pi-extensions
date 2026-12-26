@@ -539,3 +539,20 @@ fixed these findings:
   hard timeout is 30 minutes.
 - `/jobs` uses the same bordered overlay pattern as `/agents`; RPC mode uses a
   select/notify fallback.
+
+## Installing and reloading
+
+- The host Pi loads the extension from `~/.pi/agent/extensions/pi-harness`, a
+  copy made by `scripts/install.mjs` (`npm run install-harness`). Editing files
+  in `extensions/pi-harness` does not change what the host renders until the
+  installer runs again.
+- `diff -rq extensions/pi-harness ~/.pi/agent/extensions/pi-harness` shows
+  whether the host copy is stale.
+- The installer also copies `agents/`, `themes/`, and `skills/`, and merges
+  `config/settings.json`. `SYSTEM.md` and `AGENTS.md` are kept unless `--force`
+  is passed.
+- Overlay panels (`/jobs`, `/agents`, `/btw`) frame their content with
+  `frameLines`. `{ padding: 1 }` adds one blank row above and below and one
+  space column on each side; callers render content at `width - 4` and pad each
+  line with `truncateToWidth(line, innerWidth, "...", true)` so the right
+  border lines up.
