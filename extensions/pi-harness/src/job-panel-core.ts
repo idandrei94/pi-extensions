@@ -67,11 +67,11 @@ export function buildJobDetailLines(record: JobRecord, maxOutputBytes?: number):
   const lines: string[] = [];
   const stdout = sanitizeTerminalText(record.stdout).trimEnd();
   const stderr = sanitizeTerminalText(record.stderr).trimEnd();
-  if (stdout) lines.push(...stdout.split("\n"));
+  if (stdout) for (const line of stdout.split("\n")) lines.push(line);
   if (stderr) {
     if (lines.length > 0) lines.push("");
     lines.push("[stderr]");
-    lines.push(...stderr.split("\n"));
+    for (const line of stderr.split("\n")) lines.push(line);
   }
   if (lines.length === 0) lines.push("(no output)");
   if (record.outputTruncated) {

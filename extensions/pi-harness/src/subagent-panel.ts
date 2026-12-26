@@ -17,6 +17,7 @@ import {
   formatAgentStats,
   statusGlyph,
 } from "./subagent-panel-core.ts";
+import { sanitizeLine } from "./terminal-text.ts";
 
 const OVERLAY_OPTIONS = {
   anchor: "center" as const,
@@ -121,7 +122,10 @@ class SubagentPanelComponent implements Component {
     }
     const now = Date.now();
     const lines: string[] = [
-      truncateToWidth(theme.bold(`${statusGlyph(record.status)} ${record.agent}: ${record.task}`), width),
+      truncateToWidth(
+        theme.bold(`${statusGlyph(record.status)} ${sanitizeLine(record.agent)}: ${sanitizeLine(record.task.split("\n")[0])}`),
+        width,
+      ),
       truncateToWidth(theme.fg("dim", formatAgentStats(record, now)), width),
       theme.fg("dim", "─".repeat(Math.max(1, width))),
     ];

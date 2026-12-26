@@ -15,6 +15,7 @@ import {
   buildJobRows,
   filterJobs,
   formatJobStats,
+  jobLabel,
   statusGlyph,
 } from "./job-panel-core.ts";
 
@@ -123,7 +124,7 @@ class JobPanelComponent implements Component {
     }
     const now = Date.now();
     const lines: string[] = [
-      truncateToWidth(theme.bold(`${statusGlyph(record.status)} ${record.command}`), width),
+      truncateToWidth(theme.bold(`${statusGlyph(record.status)} ${jobLabel(record)}`), width),
       truncateToWidth(theme.fg("dim", formatJobStats(record, now)), width),
       theme.fg("dim", "─".repeat(Math.max(1, width))),
     ];

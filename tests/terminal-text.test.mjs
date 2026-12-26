@@ -103,3 +103,18 @@ test("searsearch results sanitize untrusted fields", () => {
   );
   assert.ok(!text.includes("\x1b"));
 });
+
+test("job detail handles very large output without stack overflow", () => {
+  const record = {
+    id: "big",
+    command: "yes",
+    cwd: ".",
+    status: "completed",
+    startedAt: 0,
+    stdout: Array.from({ length: 200000 }, () => "x").join("\n"),
+    stderr: "",
+    outputTruncated: false,
+  };
+  const lines = buildJobDetailLines(record);
+  assert.equal(lines.length, 200000);
+});
