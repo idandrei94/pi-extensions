@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Shared terminal text sanitizer)
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Findings
 

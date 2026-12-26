@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { resolvePointArg } from "./fork-core.ts";
 
 interface ForkPoint {
   index: number;
@@ -62,14 +63,10 @@ export function registerFork(pi: ExtensionAPI) {
       let point: ForkPoint | undefined;
       const arg = args.trim();
       if (arg) {
-        const numeric = Number(arg);
-        if (Number.isInteger(numeric) && numeric >= 1 && numeric <= points.length) {
-          point = points[numeric - 1];
-        } else {
-          point = points.find((p) => p.entryId === arg || p.entryId.startsWith(arg));
-        }
+        const resolved = resolvePointArg(points, arg);
+        point = resolved.point;
         if (!point) {
-          ctx.ui.notify(`No fork point matches "${arg}". Use /fork-at without arguments to pick one.`, "error");
+          ctx.ui.notify(`${resolved.error} Use /fork-at without arguments to pick one.`, "error");
           return;
         }
       } else {
@@ -90,6 +87,7 @@ export function registerFork(pi: ExtensionAPI) {
         position = choice.startsWith("Fork before") ? "before" : "at";
       }
 
+      const ui = ctx.ui;
       try {
         const result = await ctx.fork(point.entryId, {
           position,
@@ -97,9 +95,9 @@ export function registerFork(pi: ExtensionAPI) {
             newCtx.ui.notify(`Forked from ${point!.role} #${point!.index}`, "info");
           },
         });
-        if (result.cancelled) ctx.ui.notify("Fork cancelled.", "info");
+        if (result.cancelled) ui.notify("Fork cancelled.", "info");
       } catch (error) {
-        ctx.ui.notify(`Fork failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+        ui.notify(`Fork failed: ${error instanceof Error ? error.message : String(error)}`, "error");
       }
     },
   });
@@ -115,14 +113,10 @@ export function registerFork(pi: ExtensionAPI) {
       let point: ForkPoint | undefined;
       const arg = args.trim();
       if (arg) {
-        const numeric = Number(arg);
-        if (Number.isInteger(numeric) && numeric >= 1 && numeric <= points.length) {
-          point = points[numeric - 1];
-        } else {
-          point = points.find((p) => p.entryId === arg || p.entryId.startsWith(arg));
-        }
+        const resolved = resolvePointArg(points, arg);
+        point = resolved.point;
         if (!point) {
-          ctx.ui.notify(`No rewind point matches "${arg}".`, "error");
+          ctx.ui.notify(`${resolved.error}`, "error");
           return;
         }
       } else {
@@ -141,9 +135,15 @@ export function registerFork(pi: ExtensionAPI) {
           return;
         }
         if (point.role === "user") {
-          const entry = ctx.sessionManager.getEntry(point.entryId);
-          const text = entry?.type === "message" ? extractText(entry.message.content) : "";
-          if (text) ctx.ui.setEditorText(text);
+          const currentEditor = ctx.ui.getEditorText?.() ?? "";
+          if (!currentEditor.trim()) {
+            let text = result.editorText ?? "";
+            if (!text) {
+              const entry = ctx.sessionManager.getEntry(point.entryId);
+              text = entry?.type === "message" ? extractText(entry.message.content) : "";
+            }
+            if (text) ctx.ui.setEditorText(text);
+          }
         }
         ctx.ui.notify(`Rewound to ${point.role} #${point.index}`, "info");
       } catch (error) {

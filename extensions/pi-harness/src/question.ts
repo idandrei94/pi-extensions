@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { sanitizeLine } from "./terminal-text.ts";
+import { buildChoices, CUSTOM_LABEL, DONE_LABEL, resolveChoice } from "./question-core.ts";
 
 interface QuestionOption {
   label: string;
@@ -39,9 +40,6 @@ const QuestionParams = Type.Object({
   }),
 });
 
-const CUSTOM_LABEL = "Type your own answer";
-const DONE_LABEL = "Done selecting";
-
 async function askOne(ctx: any, prompt: QuestionPrompt, signal?: AbortSignal): Promise<string[]> {
   const opts = signal ? { signal } : undefined;
   if (!prompt.options || prompt.options.length === 0) {
@@ -49,21 +47,24 @@ async function askOne(ctx: any, prompt: QuestionPrompt, signal?: AbortSignal): P
     return answer?.trim() ? [answer.trim()] : [];
   }
 
+  const indexed = prompt.options.map((o, index) => ({ index, label: o.label }));
+
   if (!prompt.multiple) {
-    const labels = prompt.options.map((o) => o.label);
-    const choice = await ctx.ui.select(prompt.question, [...labels, CUSTOM_LABEL], opts);
+    const choices = buildChoices(indexed, false);
+    const choice = await ctx.ui.select(prompt.question, choices, opts);
     if (choice === undefined) return [];
     if (choice === CUSTOM_LABEL) {
       const custom = await ctx.ui.input("Your answer", prompt.question, opts);
       return custom?.trim() ? [custom.trim()] : [];
     }
-    return [choice];
+    const resolved = resolveChoice(indexed, choice);
+    return resolved ? [resolved.label] : [];
   }
 
   const selected: string[] = [];
-  const remaining = prompt.options.map((o) => o.label);
+  let remaining = [...indexed];
   while (true) {
-    const choices = remaining.length > 0 ? [...remaining, CUSTOM_LABEL, DONE_LABEL] : [CUSTOM_LABEL, DONE_LABEL];
+    const choices = buildChoices(remaining, true);
     const title = selected.length > 0 ? `${prompt.question} (selected: ${selected.join(", ")})` : prompt.question;
     const choice = await ctx.ui.select(title, choices, opts);
     if (choice === undefined || choice === DONE_LABEL) break;
@@ -72,9 +73,11 @@ async function askOne(ctx: any, prompt: QuestionPrompt, signal?: AbortSignal): P
       if (custom?.trim()) selected.push(custom.trim());
       continue;
     }
-    selected.push(choice);
-    const index = remaining.indexOf(choice);
-    if (index >= 0) remaining.splice(index, 1);
+    const resolved = resolveChoice(remaining, choice);
+    if (resolved) {
+      selected.push(resolved.label);
+      remaining = remaining.filter((option) => option.index !== resolved.index);
+    }
   }
   return selected;
 }
@@ -110,6 +113,10 @@ Usage notes:
 
       const answers: string[][] = [];
       for (const prompt of questions) {
+        if (signal?.aborted) {
+          answers.push([]);
+          continue;
+        }
         answers.push(await askOne(ctx, prompt, signal));
       }
 
