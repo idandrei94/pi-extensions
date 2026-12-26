@@ -22,6 +22,10 @@ export function rewriteStrixfoldPayload(
 ): unknown {
   if (!isObject(payload)) return payload;
   const next: Record<string, unknown> = { ...payload };
+  if (typeof next.model === "string" && next.model !== wireModelId && !isStrixfoldCatalogModel(next.model)) {
+    // Not a StrixFold model: leave the payload untouched.
+    return payload;
+  }
   if (typeof next.model === "string" && next.model !== wireModelId) {
     next.model = wireModelId;
   }
