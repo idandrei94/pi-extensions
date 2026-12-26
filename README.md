@@ -20,6 +20,9 @@ models.
 | `extensions/pi-harness/src/provider.ts` | `tirith` provider, wire model id `ds41-flash`, sampling, thinking, optional API key. |
 | `extensions/pi-harness/src/searsearch.ts` | `searsearch` tool backed by self-hosted SearXNG; curl first, Node HTTPS fallback with our CA. |
 | `extensions/pi-harness/src/subagents.ts` | `task` tool, semaphore queue (default max 2), single/parallel/chain, user-level agents only. |
+| `extensions/pi-harness/src/subagent-registry.ts` | In-memory registry of subagent runs (status, usage, messages, abort handle, bounded history). |
+| `extensions/pi-harness/src/subagent-panel.ts` | `/agents` panel: list subagents with status/stats, open a compact activity view, abort a running one; footer count. |
+| `extensions/pi-harness/src/subagent-panel-core.ts` | Pure panel logic: status glyphs, stats/elapsed formatting, filtering, compact activity lines. |
 | `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status, `/skill:<name>` injection. |
 | `extensions/pi-harness/src/goal-skills-core.ts` | Pure goal-skill logic: `/skill:<name>` parsing, SKILL.md resolution, frontmatter stripping, `<skill>` block formatting. |
 | `extensions/pi-harness/src/loop-guard.ts` | Loop detection during active goals: static signals plus a 400k thinking-off LLM review, then a steer nudge user message. |
@@ -52,6 +55,13 @@ models.
   `https://searxng.danslab.home.net`. The extension trusts the private CA
   in-process via Node 24 `tls.setDefaultCACertificates()` and also passes the CA
   to curl/Node HTTPS explicitly.
+- **Subagent panel:** `/agents` opens a list of subagents (active by default,
+  `ctrl+a` toggles recent history) with status glyph, agent, task, turns,
+  tokens, elapsed, and model. `enter` opens a compact activity view (tool
+  calls, tool results, final text; thinking is skipped), `x` aborts a running
+  subagent, `esc` goes back/closes. The footer shows `⠖ N agents` while
+  subagents run, and a finished subagent posts `↳ Agent finished · task`.
+  RPC mode uses a select/notify fallback.
 - **Subagents:** `task` tool with single/parallel/chain modes. A shared FIFO
   semaphore enforces `harness.subagents.maxConcurrency` (default 2); extras
   queue. Agents load from `~/.pi/agent/agents` only by default; project agents
@@ -211,9 +221,10 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (195 tests)
+npm test                 # unit tests (204 tests)
 npm run test:mock        # mock OpenAI server scenarios
 npm run test:mock:review # review-finding regression scenarios
+npm run test:mock:agents # /agents subagent panel scenario
 node tests/mock-open-findings.mjs  # open-finding scenarios (Docker/Linux)
 node tests/mock-btw.mjs  # /btw payload and no-session-mutation checks
 node tests/live-btw.mjs  # live /btw against StrixFold
@@ -227,7 +238,7 @@ tests use `PI_CLI` or the throwaway Pi runtime path
 `%TEMP%\opencode\pi-runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`.
 
 Verified in this workspace:
-- Unit tests: 195/195 pass (including the review-finding regression tests).
+- Unit tests: 204/204 pass (including the review-finding and subagent-panel tests).
 - Review-finding mock scenarios: all pass.
 - Open-finding mock scenarios: all pass in a disposable Docker container.
 - Mock core scenarios: provider payload/model/sampling/thinking, optional API

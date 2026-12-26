@@ -19,6 +19,7 @@ import { Type } from "typebox";
 import type { HarnessConfig } from "./config.ts";
 import { formatTokens } from "./metrics-calc.ts";
 import { Semaphore } from "./semaphore.ts";
+import { finishSubagent, registerSubagent, updateSubagent } from "./subagent-registry.ts";
 
 type AgentScope = "user" | "project" | "both";
 
@@ -375,7 +376,27 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
       step,
     };
 
+    const recordId = `${agentName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    registerSubagent({
+      id: recordId,
+      agent: agentName,
+      task,
+      status: currentResult.status,
+      model,
+      usage: { ...currentResult.usage },
+      messages: currentResult.messages,
+      startedAt: Date.now(),
+      step,
+    });
+
     const emitUpdate = () => {
+      updateSubagent(recordId, {
+        status: currentResult.status,
+        model: currentResult.model,
+        usage: { ...currentResult.usage },
+        messages: currentResult.messages,
+        errorMessage: currentResult.errorMessage,
+      });
       onUpdate?.({
         content: [{ type: "text", text: getFinalOutput(currentResult.messages) || `(${currentResult.status}...)` }],
         details: makeDetails([currentResult]),
@@ -529,6 +550,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
             abortProcess();
           }, config.subagents.timeoutMs);
         }
+        updateSubagent(recordId, { abort: abortProcess });
 
         proc.stdout?.on("data", (data) => {
           const lines = data.toString().split("\n");
@@ -579,6 +601,15 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         currentResult.status = "completed";
       }
       emitUpdate();
+      finishSubagent(recordId, {
+        status: currentResult.status,
+        errorMessage: currentResult.errorMessage,
+        endedAt: Date.now(),
+      });
+      if (ctx.hasUI) {
+        const label = agentName.charAt(0).toUpperCase() + agentName.slice(1);
+        ctx.ui.notify(`↳ ${label} finished · ${task}`, "info");
+      }
       pi.events.emit("subagents:usage", {
         agent: agentName,
         model: currentResult.model,

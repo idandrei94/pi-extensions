@@ -60,6 +60,10 @@ Delivered deviations from the original module split:
 - A review pass fixed confirmed findings across the pure modules and the Pi
   runtime. Regression tests are in `tests/review-findings.test.mjs`,
   `tests/mock-review-findings.mjs`, and `tests/mock-open-findings.mjs`.
+- A `/agents` subagent panel was added after the initial plan: it lists
+  subagents with status/stats, opens a compact activity view, aborts a running
+  subagent, and shows a footer count. Subagents stay in print mode (observe
+  only).
 - Pi 1.11.0 is installed globally on this machine (`npm install -g
   @earendil-works/pi-coding-agent@1.11.0`).
 

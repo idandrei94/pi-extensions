@@ -519,3 +519,11 @@ fixed these findings:
 - `installer`: sanitizes skill names; preserves existing settings.
 - `images`: small GIFs are converted; the image-error fallback omits the error
   message and no longer persists the fake overflow hint.
+
+## Subagent panel
+
+- Subagents are spawned as `--mode json -p` child processes; the parent parses
+  `message_end` lines. Print mode has no stdin input, so children cannot be
+  steered without switching to `--mode rpc`.
+- The `/agents` panel reads an in-memory registry updated by `subagents.ts`;
+  the RPC fallback uses `ctx.ui.select` + `ctx.ui.notify`.

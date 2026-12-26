@@ -476,3 +476,24 @@
     than Pi's overflow detection, so the persisted error message stays clean.
   - Subagents have a configurable timeout (`harness.subagents.timeoutMs`,
     default 600000) and kill their descendant process tree on abort.
+
+## ADR-029: `/agents` subagent panel
+
+- **Status:** accepted
+- **Context:** Subagents run as child Pi processes and their progress is only
+  visible through the `task` tool result. The user wants to track subagents,
+  see their status/stats, and inspect their work.
+- **Decision:** keep subagents in `--mode json -p` (observe only, no steering).
+  Add an in-memory registry (`subagent-registry.ts`) that `subagents.ts`
+  updates on start/stream/finish, with a bounded history (last 20 finished).
+  Add a `/agents` command (`subagent-panel.ts`) that opens a TUI overlay
+  listing subagents (active by default, `ctrl+a` toggles history) with status,
+  agent, task, turns, tokens, elapsed, and model. `enter` opens a compact
+  activity view (tool calls, tool results, final text; thinking skipped), `x`
+  aborts a running subagent, `esc` goes back/closes. A footer status shows
+  `⠖ N agents` while subagents run, and a finished subagent posts
+  `↳ Agent finished · task`. RPC mode uses a select/notify fallback.
+- **Consequences:**
+  - Subagent runs are observable without changing how they are spawned.
+  - Steering is not available because print-mode children do not accept input.
+  - Registry state is in-memory only; it is not persisted across sessions.
