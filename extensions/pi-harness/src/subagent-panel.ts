@@ -38,6 +38,7 @@ class SubagentPanelComponent implements Component {
   private cachedWidth?: number;
   private cachedLines?: string[];
   private readonly unsubscribe: () => void;
+  private readonly tick: ReturnType<typeof setInterval>;
 
   constructor(options: { theme: any; tui: any; done: (result: any) => void }) {
     this.theme = options.theme;
@@ -47,10 +48,15 @@ class SubagentPanelComponent implements Component {
       this.invalidate();
       this.tui?.requestRender?.();
     });
+    this.tick = setInterval(() => {
+      this.invalidate();
+      this.tui?.requestRender?.();
+    }, 1000);
   }
 
   dispose(): void {
     this.unsubscribe();
+    clearInterval(this.tick);
   }
 
   invalidate(): void {
@@ -245,11 +251,14 @@ async function openPanelRpc(ctx: any): Promise<void> {
   }
   const now = Date.now();
   const labels = records.map(
-    (record) => `${statusGlyph(record.status)} ${record.agent}: ${record.task} · ${formatAgentStats(record, now)}`,
+    (record, i) =>
+      `${i + 1}. ${statusGlyph(record.status)} ${record.agent}: ${record.task} · ${formatAgentStats(record, now)}`,
   );
   const choice = await ctx.ui.select("Subagents", [...labels, "Close"]);
   if (!choice || choice === "Close") return;
-  const record = records[labels.indexOf(choice)];
+  const index = labels.indexOf(choice);
+  if (index < 0) return;
+  const record = getSubagent(records[index].id);
   if (!record) return;
   const detail = buildDetailLines(record);
   ctx.ui.notify(
@@ -258,7 +267,8 @@ async function openPanelRpc(ctx: any): Promise<void> {
   );
   if (isActiveSubagentStatus(record.status) && record.abort) {
     const ok = await ctx.ui.confirm("Abort subagent?", `${record.agent}: ${record.task}`);
-    if (ok) record.abort();
+    const current = getSubagent(record.id);
+    if (ok && current && isActiveSubagentStatus(current.status)) current.abort?.();
   }
 }
 
@@ -284,7 +294,10 @@ export function registerSubagentPanel(pi: ExtensionAPI, _config: HarnessConfig):
     updateStatus();
   });
 
-  onSubagentsChanged(() => updateStatus());
+  const unsubscribe = onSubagentsChanged(() => updateStatus());
+  pi.on("session_shutdown", async () => {
+    unsubscribe();
+  });
 
   pi.registerCommand("agents", {
     description: "List and inspect subagents",

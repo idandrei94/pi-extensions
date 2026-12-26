@@ -39,6 +39,7 @@ class JobPanelComponent implements Component {
   private cachedWidth?: number;
   private cachedLines?: string[];
   private readonly unsubscribe: () => void;
+  private readonly tick: ReturnType<typeof setInterval>;
 
   constructor(options: { theme: any; tui: any; done: (result: any) => void; maxOutputBytes: number }) {
     this.theme = options.theme;
@@ -49,10 +50,15 @@ class JobPanelComponent implements Component {
       this.invalidate();
       this.tui?.requestRender?.();
     });
+    this.tick = setInterval(() => {
+      this.invalidate();
+      this.tui?.requestRender?.();
+    }, 1000);
   }
 
   dispose(): void {
     this.unsubscribe();
+    clearInterval(this.tick);
   }
 
   invalidate(): void {
@@ -245,11 +251,13 @@ async function openPanelRpc(ctx: any, maxOutputBytes: number): Promise<void> {
   }
   const now = Date.now();
   const labels = records.map(
-    (record) => `${statusGlyph(record.status)} ${record.id} ${record.command} · ${formatJobStats(record, now)}`,
+    (record, i) => `${i + 1}. ${statusGlyph(record.status)} ${record.id} ${record.command} · ${formatJobStats(record, now)}`,
   );
   const choice = await ctx.ui.select("Jobs", [...labels, "Close"]);
   if (!choice || choice === "Close") return;
-  const record = records[labels.indexOf(choice)];
+  const index = labels.indexOf(choice);
+  if (index < 0) return;
+  const record = getJob(records[index].id);
   if (!record) return;
   const detail = buildJobDetailLines(record, maxOutputBytes);
   ctx.ui.notify(
@@ -258,7 +266,8 @@ async function openPanelRpc(ctx: any, maxOutputBytes: number): Promise<void> {
   );
   if (isActiveJobStatus(record.status) && record.abort) {
     const ok = await ctx.ui.confirm("Abort job?", `${record.id}: ${record.command}`);
-    if (ok) record.abort();
+    const current = getJob(record.id);
+    if (ok && current && isActiveJobStatus(current.status)) current.abort?.();
   }
 }
 
@@ -284,7 +293,10 @@ export function registerJobPanel(pi: ExtensionAPI, config: HarnessConfig): void 
     updateStatus();
   });
 
-  onJobsChanged(() => updateStatus());
+  const unsubscribe = onJobsChanged(() => updateStatus());
+  pi.on("session_shutdown", async () => {
+    unsubscribe();
+  });
 
   pi.registerCommand("jobs", {
     description: "List and inspect background jobs",
