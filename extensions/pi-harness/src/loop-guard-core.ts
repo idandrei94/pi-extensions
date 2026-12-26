@@ -118,7 +118,13 @@ export function hashText(text: string): string {
 }
 
 export function targetOf(name: string, args: any): string {
-  if (name === "read" || name === "edit" || name === "write") return String(args?.path ?? args?.file_path ?? "");
+  if (name === "read") {
+    const path = String(args?.path ?? args?.file_path ?? "");
+    const offset = args?.offset ?? 0;
+    const limit = args?.limit ?? "";
+    return offset === 0 && limit === "" ? path : `${path}#${offset}:${limit}`;
+  }
+  if (name === "edit" || name === "write") return String(args?.path ?? args?.file_path ?? "");
   if (name === "grep" || name === "find" || name === "ls") return String(args?.path ?? args?.pattern ?? "");
   if (name === "searsearch") return String(args?.query ?? "");
   if (name === "bash") {
@@ -170,7 +176,7 @@ export function extractSteps(messages: any[], windowSteps: number): StepRecord[]
         kind: classifyTool(call.name, args),
         target: targetOf(call.name, args),
         command: call.name === "bash" ? normalizeCommand(String(args?.command ?? "")) : "",
-        resultHash: hashText(resultText),
+        resultHash: resultText ? hashText(resultText) : "",
         resultSnippet: resultText.slice(0, 120),
         isError: !!result?.isError,
       };
@@ -255,8 +261,9 @@ export function computeStaticSignals(steps: StepRecord[]): StaticSignals {
     0.15 * nearDuplicateCommandRatio +
     0.1 * duplicateResultRatio +
     0.2 * maxTextSimilarity +
-    0.15 * readOnlyRatio +
-    0.15 * progressFactor;
+    0.1 * readOnlyRatio +
+    0.1 * progressFactor +
+    0.1 * alternationRatio;
 
   return {
     stepCount: steps.length,
@@ -374,48 +381,51 @@ ${stepLines.join("\n")}`;
   return { systemPrompt, userPrompt };
 }
 
-function extractFirstJsonObject(text: string): string | null {
-  const start = text.indexOf("{");
-  if (start === -1) return null;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
+function extractJsonObjects(text: string): string[] {
+  const objects: string[] = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf("{", cursor);
+    if (start === -1) break;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (ch === "\\") {
+          escaped = true;
+          continue;
+        }
+        if (ch === '"') inString = false;
         continue;
       }
-      if (ch === "\\") {
-        escaped = true;
+      if (ch === '"') {
+        inString = true;
         continue;
       }
-      if (ch === '"') inString = false;
-      continue;
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
     }
-    if (ch === '"') {
-      inString = true;
-      continue;
-    }
-    if (ch === "{") depth++;
-    else if (ch === "}") {
-      depth--;
-      if (depth === 0) return text.slice(start, i + 1);
-    }
+    if (end === -1) break;
+    objects.push(text.slice(start, end + 1));
+    cursor = end + 1;
   }
-  return null;
+  return objects;
 }
 
-export function parseVerdict(text: string): LoopVerdict | null {
-  const json = extractFirstJsonObject(text);
-  if (!json) return null;
-  let parsed: any;
-  try {
-    parsed = JSON.parse(json);
-  } catch {
-    return null;
-  }
+function verdictFromObject(parsed: any): LoopVerdict | null {
   const status = parsed?.status;
   if (status !== "progressing" && status !== "looping" && status !== "stuck" && status !== "needs_user") return null;
   const rawConfidence =
@@ -433,6 +443,28 @@ export function parseVerdict(text: string): LoopVerdict | null {
     reason: typeof parsed.reason === "string" ? parsed.reason.trim() : "",
     suggestedNudge: typeof parsed.suggested_nudge === "string" ? parsed.suggested_nudge.trim() : undefined,
   };
+}
+
+export function parseVerdict(text: string): LoopVerdict | null {
+  for (const json of extractJsonObjects(text)) {
+    let parsed: any;
+    try {
+      parsed = JSON.parse(json);
+    } catch {
+      continue;
+    }
+    const verdict = verdictFromObject(parsed);
+    if (verdict) return verdict;
+  }
+  return null;
+}
+
+export const MIN_VERDICT_CONFIDENCE = 0.5;
+
+/** A low-confidence non-progressing verdict is not acted on. */
+export function isActionableVerdict(verdict: LoopVerdict): boolean {
+  if (verdict.status === "progressing") return true;
+  return verdict.confidence >= MIN_VERDICT_CONFIDENCE;
 }
 
 export function buildNudgeMessage(verdict: LoopVerdict, objective: string, warnings: number): string {

@@ -8,6 +8,7 @@ import {
   computeStaticSignals,
   createLoopGuardState,
   extractSteps,
+  isActionableVerdict,
   markReviewAttempt,
   parseVerdict,
   shouldRunReview,
@@ -135,6 +136,7 @@ export function registerLoopGuard(
 
   const handleVerdict = (ctx: any, verdict: LoopVerdict, objective: string, round: number, step: number): void => {
     state = applyVerdict(state, verdict, round, step);
+    if (!isActionableVerdict(verdict)) return;
     if (verdict.status === "progressing") return;
     if (verdict.status === "looping" || verdict.status === "stuck") {
       sendNudge(ctx, buildNudgeMessage(verdict, objective, state.warnings));
@@ -215,7 +217,7 @@ export function registerLoopGuard(
     const currentGoal = activeGoal();
     if (!currentGoal) return { suppressContinuation: false };
 
-    if (verdict.status === "progressing") {
+    if (verdict.status === "progressing" || !isActionableVerdict(verdict)) {
       state = applyVerdict(state, verdict, currentGoal.rounds, stepCounter);
       return { suppressContinuation: false };
     }
