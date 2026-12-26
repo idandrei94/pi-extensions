@@ -36,9 +36,12 @@ export function resolveSearxngBaseUrl(env: Record<string, string | undefined> = 
 
 export function buildSearchUrl(baseUrl: string, args: SearsearchArgs, page: number): string {
   const url = new URL("/search", baseUrl);
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`Unsupported SearXNG URL scheme: ${url.protocol}`);
+  }
   url.searchParams.set("q", args.query);
   url.searchParams.set("format", "json");
-  url.searchParams.set("pageno", String(page));
+  url.searchParams.set("pageno", String(Math.max(1, Math.trunc(page))));
   if (args.categories) url.searchParams.set("categories", args.categories);
   if (args.language) url.searchParams.set("language", args.language);
   if (args.time_range) url.searchParams.set("time_range", args.time_range);
@@ -70,11 +73,13 @@ export function formatSearxngResults(
 
   const seen = new Set<string>();
   const lines: string[] = [`SearXNG results for: ${sanitizeLine(query)}`, ...header, ""];
+  let count = 0;
   for (const r of results) {
-    if (lines.filter((line) => line.startsWith("   URL: ")).length >= maxResults) break;
+    if (count >= maxResults) break;
     if (!r.url || seen.has(r.url)) continue;
     seen.add(r.url);
-    lines.push(`${seen.size}. ${sanitizeLine(r.title ?? "(untitled)")}`);
+    count++;
+    lines.push(`${count}. ${sanitizeLine(r.title ?? "(untitled)")}`);
     lines.push(`   URL: ${sanitizeLine(r.url)}`);
     if (r.content) lines.push(`   ${sanitizeLine(r.content.replace(/\s+/g, " ").trim())}`);
     const meta = [r.engine, r.publishedDate].filter(Boolean).map(sanitizeLine).join(", ");
@@ -100,4 +105,16 @@ export function resolveCaPath(
   // configured path when none exist yet.
   const existing = candidates.find((candidate) => fs.existsSync(candidate));
   return existing ?? candidates[0];
+}
+
+/** Read a CA file only if it looks like a PEM certificate. */
+export function readCaCert(caPath: string | undefined): string | undefined {
+  if (!caPath) return undefined;
+  try {
+    if (!fs.existsSync(caPath)) return undefined;
+    const pem = fs.readFileSync(caPath, "utf8");
+    return pem.includes("-----BEGIN CERTIFICATE-----") ? pem : undefined;
+  } catch {
+    return undefined;
+  }
 }

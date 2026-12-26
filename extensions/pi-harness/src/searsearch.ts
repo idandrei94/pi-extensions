@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
+import * as tls from "node:tls";
 import { StringEnum } from "@earendil-works/pi-ai";
 import {
   DEFAULT_MAX_BYTES,
@@ -12,6 +13,7 @@ import { Type } from "typebox";
 import {
   buildSearchUrl,
   formatSearxngResults,
+  readCaCert,
   resolveCaPath,
   resolveSearxngBaseUrl,
   type SearxngResponse,
@@ -22,18 +24,28 @@ function requestJsonViaNode(url: string, signal: AbortSignal | undefined, caPath
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
     const transport = parsed.protocol === "https:" ? https : http;
-    const ca = caPath && fs.existsSync(caPath) ? fs.readFileSync(caPath, "utf8") : undefined;
+    const ca = readCaCert(caPath);
     const req = transport.request(
       parsed,
       {
         method: "GET",
         headers: { Accept: "application/json", "User-Agent": "pi-harness-searsearch/1.0" },
-        ...(ca ? { ca } : {}),
+        // Append our CA to the default roots instead of replacing them.
+        ...(ca ? { ca: [...tls.rootCertificates, ca] } : {}),
         timeout: 30_000,
       },
       (res) => {
         const chunks: Buffer[] = [];
-        res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        let totalBytes = 0;
+        const maxBytes = 4 * 1024 * 1024;
+        res.on("data", (chunk) => {
+          totalBytes += chunk.length;
+          if (totalBytes > maxBytes) {
+            req.destroy(new Error("SearXNG response too large"));
+            return;
+          }
+          chunks.push(Buffer.from(chunk));
+        });
         res.on("end", () => {
           const body = Buffer.concat(chunks).toString("utf8");
           if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
@@ -67,27 +79,42 @@ async function requestJson(
   signal: AbortSignal | undefined,
   caPath: string | undefined,
 ): Promise<SearxngResponse> {
-  const curlArgs = [
+  const baseArgs = [
     ...(process.platform === "win32" ? ["--ssl-no-revoke"] : []),
     "-sS",
     "--fail-with-body",
     "--max-time",
     "30",
-    ...(caPath && fs.existsSync(caPath) ? ["--cacert", caPath] : []),
-    url,
   ];
-  try {
-    const result = await pi.exec(process.platform === "win32" ? "curl.exe" : "curl", curlArgs, {
-      signal,
-      timeout: 35_000,
-    });
-    if (result.code === 0 && result.stdout.trim()) {
-      return JSON.parse(result.stdout) as SearxngResponse;
+  const tryCurl = async (extra: string[]): Promise<{ data?: SearxngResponse; error?: string }> => {
+    try {
+      const result = await pi.exec(process.platform === "win32" ? "curl.exe" : "curl", [...baseArgs, ...extra, url], {
+        signal,
+        timeout: 35_000,
+      });
+      if (result.code === 0 && result.stdout.trim()) {
+        return { data: JSON.parse(result.stdout) as SearxngResponse };
+      }
+      return { error: `curl exit ${result.code}: ${(result.stderr ?? "").trim().slice(0, 200)}` };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
     }
-  } catch {
-    // Fall through to the Node HTTPS path (uses our CA explicitly).
+  };
+
+  // Try the default CA bundle first so public-CA endpoints work even when a
+  // private CA is configured. Then retry with the private CA explicitly.
+  let attempt = await tryCurl([]);
+  if (attempt.data) return attempt.data;
+  if (readCaCert(caPath)) {
+    attempt = await tryCurl(["--cacert", caPath!]);
+    if (attempt.data) return attempt.data;
   }
-  return requestJsonViaNode(url, signal, caPath);
+  try {
+    return await requestJsonViaNode(url, signal, caPath);
+  } catch (nodeError) {
+    const nodeMessage = nodeError instanceof Error ? nodeError.message : String(nodeError);
+    throw new Error(`SearXNG request failed. curl: ${attempt.error ?? "unknown"}; node: ${nodeMessage}`);
+  }
 }
 
 export function registerSearsearch(pi: ExtensionAPI) {
@@ -127,12 +154,19 @@ export function registerSearsearch(pi: ExtensionAPI) {
 
       const responses: SearxngResponse[] = [];
       let totalResults = 0;
+      let lastError: Error | undefined;
       for (let page = 1; page <= pages && totalResults < maxResults; page++) {
         const url = buildSearchUrl(baseUrl, args, page);
-        const data = await requestJson(pi, url, combinedSignal, caPath);
-        responses.push(data);
-        totalResults += data.results?.length ?? 0;
+        try {
+          const data = await requestJson(pi, url, combinedSignal, caPath);
+          responses.push(data);
+          totalResults += data.results?.length ?? 0;
+        } catch (error) {
+          lastError = error instanceof Error ? error : new Error(String(error));
+          break;
+        }
       }
+      if (responses.length === 0 && lastError) throw lastError;
 
       const text = formatSearxngResults(args.query, responses, maxResults);
       const truncated = truncateHead(text, { maxLines: DEFAULT_MAX_LINES, maxBytes: DEFAULT_MAX_BYTES });
