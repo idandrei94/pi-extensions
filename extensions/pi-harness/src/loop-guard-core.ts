@@ -467,26 +467,35 @@ export function isActionableVerdict(verdict: LoopVerdict): boolean {
   return verdict.confidence >= MIN_VERDICT_CONFIDENCE;
 }
 
+function untrustedBlock(tag: string, text: string, max: number): string {
+  const trimmed = text.replace(/\s+/g, " ").trim();
+  if (!trimmed) return "";
+  const capped = trimmed.length > max ? `${trimmed.slice(0, max)}...` : trimmed;
+  return `<untrusted_${tag}>\n${capped}\n</untrusted_${tag}>`;
+}
+
 export function buildNudgeMessage(verdict: LoopVerdict, objective: string, warnings: number): string {
-  const lines: string[] = [
-    "I noticed you are getting stuck in a thinking loop. Take a step back, try a different approach, maybe try something else and see how that works.",
-    "",
-  ];
+  const opener =
+    verdict.status === "stuck"
+      ? "You appear to be stuck and not making progress. Take a step back and change approach."
+      : "I noticed you are getting stuck in a thinking loop. Take a step back, try a different approach, maybe try something else and see how that works.";
+  const lines: string[] = [opener, ""];
   if (verdict.summary) {
     lines.push("What you have done so far:");
-    lines.push(verdict.summary);
+    lines.push(untrustedBlock("summary", verdict.summary, 600));
     lines.push("");
   }
   if (verdict.topic) {
-    lines.push(`Topic you are looping on: ${verdict.topic}`);
+    lines.push("Topic you are looping on:");
+    lines.push(untrustedBlock("topic", verdict.topic, 200));
     lines.push("");
   }
-  lines.push(`Active goal: ${objective}`);
+  lines.push("Active goal:");
+  lines.push(untrustedBlock("objective", objective, 400));
   lines.push("");
   lines.push(
     `(Nudge #${warnings}) Do not repeat the same investigation. Change strategy or call the goal tool with action "blocked" if you need user input.`,
   );
-  if (verdict.suggestedNudge) lines.push(`Suggestion: ${verdict.suggestedNudge}`);
   return lines.join("\n");
 }
 

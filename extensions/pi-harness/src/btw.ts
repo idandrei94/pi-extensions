@@ -202,7 +202,7 @@ export function registerBtw(pi: ExtensionAPI, config: HarnessConfig, images?: Im
             sessionId: ctx.sessionManager.getSessionId(),
             signal: controller.signal,
             onPayload: (payload: unknown) =>
-              ctx.model?.provider === providerId
+              model?.provider === providerId
                 ? rewriteStrixfoldPayload(payload, config.provider.wireModelId, config.provider.sampling)
                 : payload,
           });

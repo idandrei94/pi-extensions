@@ -178,7 +178,10 @@ export function buildThinkingNudge(stats: ThinkingSampleStats, objective?: strin
     "",
   ];
   if (stats.topPhrase) {
-    lines.push(`Repeated phrase: "${stats.topPhrase}" (${stats.topPhraseCount}x in the last sample).`);
+    const phrase = stats.topPhrase.replace(/\s+/g, " ").trim().slice(0, 200);
+    lines.push("Repeated phrase:");
+    lines.push(`<untrusted_phrase>\n${phrase}\n</untrusted_phrase>`);
+    lines.push(`(${stats.topPhraseCount}x in the last sample).`);
     lines.push("");
   }
   lines.push(
@@ -186,7 +189,9 @@ export function buildThinkingNudge(stats: ThinkingSampleStats, objective?: strin
   );
   if (objective) {
     const trimmed = objective.replace(/\s+/g, " ").trim();
-    lines.push(`Active goal: ${trimmed.length > 400 ? `${trimmed.slice(0, 400)}...` : trimmed}`);
+    const capped = trimmed.length > 400 ? `${trimmed.slice(0, 400)}...` : trimmed;
+    lines.push("Active goal:");
+    lines.push(`<untrusted_objective>\n${capped}\n</untrusted_objective>`);
   }
   lines.push("");
   lines.push('Change strategy or call the goal tool with action "blocked" if you need user input.');

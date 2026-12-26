@@ -210,9 +210,9 @@ test("buildThinkingNudge includes the repeated phrase, score, and objective", ()
   };
   const text = buildThinkingNudge(stats, "Complete the port");
   assert.match(text, /repeating yourself in your thinking/);
-  assert.match(text, /Repeated phrase: "let me check the"/);
+  assert.match(text, /<untrusted_phrase>\nlet me check the/);
   assert.match(text, /5x/);
   assert.match(text, /Repetition score: 0\.90/);
-  assert.match(text, /Active goal: Complete the port/);
+  assert.match(text, /<untrusted_objective>\nComplete the port/);
   assert.match(text, /action "blocked"/);
 });

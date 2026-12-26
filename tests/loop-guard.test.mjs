@@ -142,11 +142,11 @@ test("buildNudgeMessage includes the summary, topic, objective, and nudge count"
   };
   const text = buildNudgeMessage(verdict, "Fix image paste", 2);
   assert.match(text, /getting stuck in a thinking loop/);
-  assert.match(text, /Read Pi and OpenCode keybinding code repeatedly/);
-  assert.match(text, /Topic you are looping on: how Pi handles ctrl\+v/);
-  assert.match(text, /Active goal: Fix image paste/);
+  assert.match(text, /<untrusted_summary>\nRead Pi and OpenCode keybinding code repeatedly/);
+  assert.match(text, /<untrusted_topic>\nhow Pi handles ctrl\+v/);
+  assert.match(text, /<untrusted_objective>\nFix image paste/);
   assert.match(text, /Nudge #2/);
-  assert.match(text, /Add instrumentation\./);
+  assert.ok(!text.includes("Add instrumentation."));
 });
 
 test("applyVerdict counts nudges and resets on progress", () => {
