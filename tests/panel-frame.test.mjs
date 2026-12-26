@@ -25,3 +25,10 @@ test("frameLines padding keeps the border color function on each segment", () =>
   const lines = frameLines(["ab"], 6, (text) => `[${text}]`, { padding: 1 });
   assert.deepEqual(lines, ["[██████]", "[█    █]", "[█] ab [█]", "[█    █]", "[██████]"]);
 });
+
+test("frameLines handles width 1 and clamps padding", () => {
+  assert.deepEqual(frameLines(["a"], 1, (text) => text), ["█", "█a█", "█"]);
+  const padded = frameLines(["ab"], 4, (text) => text, { padding: 99 });
+  assert.equal(padded[0], "████");
+  assert.equal(padded[1], "█  █");
+});

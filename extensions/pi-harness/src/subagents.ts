@@ -22,6 +22,7 @@ import { killProcessTree } from "./process-tree.ts";
 import { Semaphore } from "./semaphore.ts";
 import { isAgentFileInsideDir, resolveContainedCwd } from "./subagent-paths.ts";
 import { getFinalOutput, substitutePrevious } from "./subagent-output.ts";
+import { truncateUtf8 } from "./job-output.ts";
 import { finishSubagent, registerSubagent, updateSubagent } from "./subagent-registry.ts";
 
 type AgentScope = "user" | "project" | "both";
@@ -499,7 +500,10 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           for (const line of lines) processLine(line);
         });
         proc.stderr?.on("data", (data) => {
-          if (currentResult.stderr.length < 65536) currentResult.stderr += data.toString();
+          const used = Buffer.byteLength(currentResult.stderr);
+          if (used >= 65536) return;
+          const text = data.toString();
+          currentResult.stderr += truncateUtf8(text, 65536 - used).text;
         });
         proc.on("exit", (code, terminationSignal) => {
           exited = true;

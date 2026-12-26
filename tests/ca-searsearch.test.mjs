@@ -46,3 +46,11 @@ test("formatSearxngResults caps by result count, not by scanning lines", () => {
   assert.match(text, /2\. two/);
   assert.ok(!text.includes("3. three"));
 });
+
+import { resolveCaPath } from "../extensions/pi-harness/src/searsearch-core.ts";
+
+test("resolveCaPath derives homeDir from the passed env", () => {
+  const env = { USERPROFILE: "/tmp/fakehome" };
+  const path = resolveCaPath(env);
+  assert.ok(path === undefined || path.startsWith("/tmp/fakehome"));
+});

@@ -14,14 +14,16 @@ export function frameLines(
   border: (text: string) => string,
   options: FrameOptions = {},
 ): string[] {
-  const pad = Math.max(0, Math.trunc(options.padding ?? 0));
   const safeWidth = Math.max(1, width);
+  const maxPad = Math.max(0, Math.floor((safeWidth - 2) / 2));
+  const pad = Math.min(Math.max(0, Math.trunc(options.padding ?? 0)), maxPad);
   const borderRow = border("█".repeat(safeWidth));
   const blankRow = border("█" + " ".repeat(Math.max(0, safeWidth - 2)) + "█");
   const gutter = " ".repeat(pad);
   const body: string[] = [];
-  if (pad > 0) body.push(blankRow);
+  const canPad = pad > 0 && safeWidth >= 2;
+  if (canPad) body.push(blankRow);
   for (const line of lines) body.push(border("█") + gutter + line + gutter + border("█"));
-  if (pad > 0) body.push(blankRow);
+  if (canPad) body.push(blankRow);
   return [borderRow, ...body, borderRow];
 }

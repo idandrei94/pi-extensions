@@ -92,7 +92,7 @@ export function formatSearxngResults(
 
 export function resolveCaPath(
   env: Record<string, string | undefined> = process.env,
-  homeDir: string = process.env.USERPROFILE || process.env.HOME || "",
+  homeDir: string = env.USERPROFILE || env.HOME || "",
 ): string | undefined {
   const candidates = [
     env.NODE_EXTRA_CA_CERTS,

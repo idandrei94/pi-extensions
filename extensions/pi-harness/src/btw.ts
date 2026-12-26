@@ -43,7 +43,6 @@ export class BtwAnswerView implements Component {
   private readonly tui: any;
   private readonly done: (result: string | undefined) => void;
   private readonly markdown: Markdown;
-  private readonly maxHeight: number;
   private scrollTop = 0;
   private copied = false;
   private bodyLines: string[] = [];
@@ -63,12 +62,12 @@ export class BtwAnswerView implements Component {
     this.tui = options.tui;
     this.done = options.done;
     this.markdown = new Markdown(options.answer, 1, 0, getMarkdownTheme());
-    this.maxHeight = overlayMaxHeight(options.tui?.terminal?.rows ?? 24);
   }
 
   private visibleRows(): number {
     // 2 border rows + 2 padding rows.
-    return Math.max(1, this.maxHeight - BTW_CHROME_LINES - 4);
+    const rows = this.tui?.terminal?.rows ?? 24;
+    return Math.max(1, overlayMaxHeight(rows) - BTW_CHROME_LINES - 4);
   }
 
   private invalidateCache(): void {
