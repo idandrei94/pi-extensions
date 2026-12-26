@@ -8,6 +8,7 @@ import type { HarnessConfig } from "./config.ts";
 import { findImageErrorTrigger } from "./image-error.ts";
 import { planImageErrorCut } from "./compaction-cut.ts";
 import { dropMiddleParts } from "./compaction-fit.ts";
+import { extractGoalObjective, sameMessage } from "./compaction-utils.ts";
 import { rewriteStrixfoldPayload } from "./payload.ts";
 import { markImageErrorCompactionCompleted, markImageErrorCompactionStarted } from "./image-error-state.ts";
 
@@ -234,29 +235,6 @@ function formatFileOperations(readFiles: string[], modifiedFiles: string[]): str
   return sections.length > 0 ? `\n\n${sections.join("\n\n")}` : "";
 }
 
-function sameMessage(a: any, b: any): boolean {
-  if (!a || !b) return false;
-  if (a.role !== b.role) return false;
-  if (a.timestamp !== undefined && b.timestamp !== undefined && a.timestamp !== b.timestamp) return false;
-  return contentTextWithImages(a.content, 200) === contentTextWithImages(b.content, 200);
-}
-
-function extractGoalObjective(branchEntries: any[]): string | undefined {
-  let objective: string | undefined;
-  for (const entry of branchEntries) {
-    if (entry.type === "custom" && entry.customType === "goal-state") {
-      const data = entry.data as any;
-      const goal = data?.goal ?? data;
-      if (goal?.objective && goal.status !== "complete" && goal.status !== "dropped") {
-        objective = goal.objective;
-      } else if (goal?.status === "complete" || goal?.status === "dropped") {
-        objective = undefined;
-      }
-    }
-  }
-  return objective;
-}
-
 async function generateSummary(
   ctx: any,
   model: any,
@@ -284,10 +262,14 @@ async function generateSummary(
     promptText += `<previous-summary>\n${previousText}\n</previous-summary>\n\n`;
   }
   const additional: string[] = [];
-  if (options.goalObjective) additional.push(`Active goal objective (preserve verbatim): ${options.goalObjective}`);
+  if (options.goalObjective) {
+    additional.push(`Active goal objective (preserve verbatim):\n<untrusted_objective>\n${options.goalObjective}\n</untrusted_objective>`);
+  }
   if (options.reason) additional.push(`Compaction reason: ${options.reason}`);
   if (options.customInstructions) additional.push(`Additional focus: ${options.customInstructions}`);
-  if (options.fileOpsText) additional.push(`File operations:\n${options.fileOpsText}`);
+  if (options.fileOpsText) {
+    additional.push(`File operations:\n<untrusted_file_ops>\n${options.fileOpsText}\n</untrusted_file_ops>`);
+  }
   if (additional.length > 0) promptText += `<additional-context>\n${additional.join("\n")}\n</additional-context>\n\n`;
   promptText += options.prompt;
 
@@ -520,10 +502,10 @@ export function registerCompaction(pi: ExtensionAPI, config: HarnessConfig) {
   });
 
   pi.on("session_compact", async (event, ctx) => {
-    markImageErrorCompactionCompleted();
-    if (!ctx.hasUI) return;
     const entry = event.compactionEntry as any;
     const method = entry?.details?.method ?? "default";
+    if (method.startsWith("image-error")) markImageErrorCompactionCompleted();
+    if (!ctx.hasUI) return;
     ctx.ui.notify(
       `Context compacted (${method}): ${entry?.tokensBefore?.toLocaleString?.() ?? "?"} tokens summarized.`,
       "info",
