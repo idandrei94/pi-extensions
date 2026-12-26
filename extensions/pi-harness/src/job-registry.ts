@@ -51,14 +51,15 @@ export function registerJob(record: JobRecord): void {
 export function updateJob(id: string, patch: Partial<JobRecord>): void {
   const current = records.get(id);
   if (!current) return;
-  records.set(id, { ...current, ...patch });
+  Object.assign(current, patch);
   notify();
 }
 
 export function finishJob(id: string, patch: Partial<JobRecord>): void {
   const current = records.get(id);
   if (!current) return;
-  records.set(id, { ...current, ...patch, endedAt: patch.endedAt ?? Date.now() });
+  Object.assign(current, patch);
+  current.endedAt = patch.endedAt ?? Date.now();
   trimHistory();
   notify();
 }
