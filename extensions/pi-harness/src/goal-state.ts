@@ -154,10 +154,14 @@ export function recordGoalActivity(
 }
 
 export function unquote(text: string): string {
-  const quoted = /^(["'\u201c\u2018])([\s\S]*)(["'\u201d\u2019])$/.exec(text);
-  if (!quoted) return text;
   const pairs: Record<string, string> = { '"': '"', "'": "'", "\u201c": "\u201d", "\u2018": "\u2019" };
-  return pairs[quoted[1] ?? ""] === quoted[3] ? (quoted[2] ?? "").trim() : text;
+  const open = text[0];
+  const close = pairs[open ?? ""];
+  if (!close || text.length < 2 || text[text.length - 1] !== close) return text;
+  const inner = text.slice(1, -1);
+  // Same closing quote inside means this is not a single quoted string.
+  if (open === close && inner.includes(close)) return text;
+  return inner.trim();
 }
 
 export function parseGoalCommand(rawArgs: string): GoalCommand {

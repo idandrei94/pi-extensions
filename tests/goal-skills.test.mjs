@@ -28,7 +28,7 @@ test("parseSkillReferences extracts unique names in order", () => {
   assert.deepEqual(parseSkillReferences("/skill:tdd then /skill:tdd again"), ["tdd"]);
   assert.deepEqual(parseSkillReferences("no skills here"), []);
   assert.deepEqual(parseSkillReferences("/skill:tdd, /skill:pr."), ["tdd", "pr"]);
-  assert.deepEqual(parseSkillReferences("/skill:UPPER ignored"), []);
+  assert.deepEqual(parseSkillReferences("/skill:UPPER accepted"), ["UPPER"]);
 });
 
 test("skillSearchDirs includes user dirs always and project dirs only when trusted", () => {

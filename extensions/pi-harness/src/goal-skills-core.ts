@@ -20,7 +20,7 @@ export interface SkillSearchOptions {
 export function parseSkillReferences(objective: string): string[] {
   const names: string[] = [];
   const seen = new Set<string>();
-  const pattern = /\/skill:([a-z0-9-]+)/g;
+  const pattern = /(?<![A-Za-z0-9._-])\/skill:([A-Za-z0-9._-]*[A-Za-z0-9_-])/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(objective)) !== null) {
     const name = match[1];
@@ -94,25 +94,33 @@ function normalizeNewlines(content: string): string {
   return content.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 
+/** Split frontmatter from body. Returns null when the fences are missing or unclosed. */
+function splitFrontmatter(content: string): { yaml: string; body: string } | null {
+  const normalized = normalizeNewlines(content);
+  if (!/^---[ \t]*\n/.test(normalized)) return null;
+  const rest = normalized.slice(normalized.indexOf("\n") + 1);
+  const closeMatch = /^---[ \t]*(?:\n|$)/m.exec(rest);
+  if (!closeMatch) return null;
+  return {
+    yaml: rest.slice(0, closeMatch.index),
+    body: rest.slice(closeMatch.index + closeMatch[0].length),
+  };
+}
+
 /** Read the skill name from frontmatter, falling back to the parent directory name. */
 export function parseFrontmatterName(content: string, fallback: string): string {
-  const normalized = normalizeNewlines(content);
-  if (!normalized.startsWith("---")) return fallback;
-  const end = normalized.indexOf("\n---", 3);
-  if (end === -1) return fallback;
-  const yaml = normalized.slice(4, end);
-  const match = /^name:\s*(.+?)\s*$/m.exec(yaml);
+  const parts = splitFrontmatter(content);
+  if (!parts) return fallback;
+  const match = /^name:\s*(.+?)\s*$/m.exec(parts.yaml);
   if (!match) return fallback;
   const name = match[1].replace(/^["']|["']$/g, "").trim();
   return name || fallback;
 }
 
 export function stripFrontmatter(content: string): string {
-  const normalized = normalizeNewlines(content);
-  if (!normalized.startsWith("---")) return normalized.trim();
-  const end = normalized.indexOf("\n---", 3);
-  if (end === -1) return normalized.trim();
-  return normalized.slice(end + 4).trim();
+  const parts = splitFrontmatter(content);
+  if (!parts) return normalizeNewlines(content).trim();
+  return parts.body.trim();
 }
 
 export function resolveGoalSkills(
@@ -132,14 +140,14 @@ export function resolveGoalSkills(
       }
       const baseDir = dirname(filePath);
       const name = parseFrontmatterName(content, basename(baseDir));
-      if (!name || available.has(name)) continue;
-      available.set(name, { name, filePath, baseDir });
+      if (!name || available.has(name.toLowerCase())) continue;
+      available.set(name.toLowerCase(), { name, filePath, baseDir });
     }
   }
   const skills: GoalSkill[] = [];
   const missing: string[] = [];
   for (const name of names) {
-    const skill = available.get(name);
+    const skill = available.get(name.toLowerCase());
     if (skill) skills.push(skill);
     else missing.push(name);
   }
