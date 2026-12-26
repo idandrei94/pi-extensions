@@ -18,6 +18,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { HarnessConfig } from "./config.ts";
 import { formatTokens } from "./metrics-calc.ts";
+import { killProcessTree } from "./process-tree.ts";
 import { Semaphore } from "./semaphore.ts";
 import { finishSubagent, registerSubagent, updateSubagent } from "./subagent-registry.ts";
 
@@ -303,36 +304,6 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
     if (details?.isError) return { isError: true };
   });
 
-  function collectDescendants(rootPid: number): number[] {
-    const children = new Map<number, number[]>();
-    try {
-      for (const entry of fs.readdirSync("/proc")) {
-        if (!/^\d+$/.test(entry)) continue;
-        const pid = Number(entry);
-        try {
-          const stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8");
-          const close = stat.lastIndexOf(")");
-          const rest = stat.slice(close + 2).split(" ");
-          const ppid = Number(rest[1]);
-          if (!children.has(ppid)) children.set(ppid, []);
-          children.get(ppid)!.push(pid);
-        } catch {}
-      }
-    } catch {
-      return [];
-    }
-    const result: number[] = [];
-    const stack = [rootPid];
-    while (stack.length > 0) {
-      const current = stack.pop()!;
-      for (const child of children.get(current) ?? []) {
-        result.push(child);
-        stack.push(child);
-      }
-    }
-    return result;
-  }
-
   async function runSingleAgent(
     ctx: any,
     agentName: string,
@@ -499,28 +470,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           resolve(result);
         };
         const killTree = (sig: NodeJS.Signals) => {
-          if (!proc?.pid) return;
-          if (process.platform === "win32") {
-            try {
-              spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
-            } catch {}
-            return;
-          }
-          // Pi's bash tool spawns detached shells, so kill the whole descendant
-          // tree as well as the child's own process group.
-          const descendants = collectDescendants(proc.pid);
-          try {
-            process.kill(-proc.pid, sig);
-          } catch {
-            try {
-              proc.kill(sig);
-            } catch {}
-          }
-          for (const pid of descendants) {
-            try {
-              process.kill(pid, sig);
-            } catch {}
-          }
+          killProcessTree(proc?.pid, sig);
         };
         const abortProcess = () => {
           if (closed || exited || proc.exitCode !== null || proc.signalCode !== null) return;

@@ -527,3 +527,15 @@ fixed these findings:
   steered without switching to `--mode rpc`.
 - The `/agents` panel reads an in-memory registry updated by `subagents.ts`;
   the RPC fallback uses `ctx.ui.select` + `ctx.ui.notify`.
+
+## Background jobs
+
+- `job` runs shell commands via `spawn(command, { shell: true, detached: ... })`
+  and captures bounded stdout/stderr.
+- A finished job wakes the session with a `<background-result>` custom message
+  (`pi.sendMessage(..., { triggerTurn: true })`); a queued job pokes the session
+  with `<background-started>` when it starts.
+- Running jobs wake the session every 5 minutes with `<background-health>`; the
+  hard timeout is 30 minutes.
+- `/jobs` uses the same bordered overlay pattern as `/agents`; RPC mode uses a
+  select/notify fallback.

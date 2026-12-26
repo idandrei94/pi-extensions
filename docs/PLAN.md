@@ -64,6 +64,11 @@ Delivered deviations from the original module split:
   subagents with status/stats, opens a compact activity view, aborts a running
   subagent, and shows a footer count. Subagents stay in print mode (observe
   only).
+- Background jobs were added after the initial plan: a `job` tool runs shell
+  commands in the background (max 4 concurrent, extras queue), wakes the session
+  every 5 minutes while running, has a 30-minute hard timeout, and notifies the
+  session with a `<background-result>` message when finished. `/jobs` shows the
+  panel and the footer shows the running job count.
 - Pi 1.11.0 is installed globally on this machine (`npm install -g
   @earendil-works/pi-coding-agent@1.11.0`).
 

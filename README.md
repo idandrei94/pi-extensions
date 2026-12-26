@@ -23,6 +23,11 @@ models.
 | `extensions/pi-harness/src/subagent-registry.ts` | In-memory registry of subagent runs (status, usage, messages, abort handle, bounded history). |
 | `extensions/pi-harness/src/subagent-panel.ts` | `/agents` panel: list subagents with status/stats, open a compact activity view, abort a running one; footer count. |
 | `extensions/pi-harness/src/subagent-panel-core.ts` | Pure panel logic: status glyphs, stats/elapsed formatting, filtering, compact activity lines. |
+| `extensions/pi-harness/src/jobs.ts` | `job` tool: background shell jobs with queue, health checks, hard timeout, and finish notifications. |
+| `extensions/pi-harness/src/job-registry.ts` | In-memory registry of background jobs (status, output, exit code, abort handle, bounded history). |
+| `extensions/pi-harness/src/job-panel.ts` | `/jobs` panel: list jobs with status/stats, open output, abort a running job; footer count. |
+| `extensions/pi-harness/src/job-panel-core.ts` | Pure job panel logic: status glyphs, stats, filtering, output lines. |
+| `extensions/pi-harness/src/process-tree.ts` | Shared process-tree kill helper (POSIX process group + descendants, Windows taskkill). |
 | `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status, `/skill:<name>` injection. |
 | `extensions/pi-harness/src/goal-skills-core.ts` | Pure goal-skill logic: `/skill:<name>` parsing, SKILL.md resolution, frontmatter stripping, `<skill>` block formatting. |
 | `extensions/pi-harness/src/loop-guard.ts` | Loop detection during active goals: static signals plus a 400k thinking-off LLM review, then a steer nudge user message. |
@@ -55,6 +60,16 @@ models.
   `https://searxng.danslab.home.net`. The extension trusts the private CA
   in-process via Node 24 `tls.setDefaultCACertificates()` and also passes the CA
   to curl/Node HTTPS explicitly.
+- **Background jobs:** `job` tool (start/list/output/abort) runs shell commands in
+  the background. Up to `harness.jobs.maxConcurrency` (default 4) run at once;
+  extras queue and the session is poked when a queued job starts. While a job
+  runs the session is woken every `healthCheckIntervalMs` (default 5 min) to
+  check its health; jobs have a hard timeout of `hardTimeoutMs` (default 30 min)
+  and output is capped at `maxOutputBytes` (default 256 KB). A finished job wakes
+  the session with a `<background-result>` message. `/jobs` opens a bordered
+  panel (active by default, `ctrl+a` toggles history) with status, command,
+  elapsed, exit code, and output; `x` aborts a running job. The footer shows
+  `⠖ N jobs`.
 - **Subagent panel:** `/agents` opens a list of subagents (active by default,
   `ctrl+a` toggles recent history) with status glyph, agent, task, turns,
   tokens, elapsed, and model. `enter` opens a compact activity view (tool
@@ -201,6 +216,7 @@ Custom harness settings live under `harness` in `settings.json`:
 {
   "harness": {
     "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false, "timeoutMs": 600000 },
+    "jobs": { "maxConcurrency": 4, "healthCheckIntervalMs": 300000, "hardTimeoutMs": 1800000, "maxOutputBytes": 262144 },
     "images": { "budget": 32, "evictionStepPercent": 25, "maxImagesPerPrompt": 10 },
     "goal": { "maxStalls": 3, "maxObjective": 4000 },
     "compaction": { "methodOrder": ["handoff", "soft"], "maxSummaryTokens": 16384 },
@@ -221,10 +237,11 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (204 tests)
+npm test                 # unit tests (215 tests)
 npm run test:mock        # mock OpenAI server scenarios
 npm run test:mock:review # review-finding regression scenarios
 npm run test:mock:agents # /agents subagent panel scenario
+npm run test:mock:jobs   # background job scenarios
 node tests/mock-open-findings.mjs  # open-finding scenarios (Docker/Linux)
 node tests/mock-btw.mjs  # /btw payload and no-session-mutation checks
 node tests/live-btw.mjs  # live /btw against StrixFold
@@ -238,7 +255,7 @@ tests use `PI_CLI` or the throwaway Pi runtime path
 `%TEMP%\opencode\pi-runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`.
 
 Verified in this workspace:
-- Unit tests: 204/204 pass (including the review-finding and subagent-panel tests).
+- Unit tests: 215/215 pass (including the review-finding, subagent-panel, and job-panel tests).
 - Review-finding mock scenarios: all pass.
 - Open-finding mock scenarios: all pass in a disposable Docker container.
 - Mock core scenarios: provider payload/model/sampling/thinking, optional API

@@ -46,6 +46,12 @@
       "defaultModel": "tirith/deepseek-v4.1-flash-400k",
       "defaultThinking": "high"
     },
+    "jobs": {
+      "maxConcurrency": 4,
+      "healthCheckIntervalMs": 300000,
+      "hardTimeoutMs": 1800000,
+      "maxOutputBytes": 262144
+    },
     "images": {
       "budget": 32,
       "evictionStepPercent": 25,

@@ -7,6 +7,8 @@ import { registerFork } from "./src/fork.ts";
 import { registerGoal } from "./src/goal.ts";
 import { registerImagePaste } from "./src/image-paste.ts";
 import { registerImages } from "./src/images.ts";
+import { registerJobPanel } from "./src/job-panel.ts";
+import { registerJobs } from "./src/jobs.ts";
 import { registerMetrics } from "./src/metrics.ts";
 import { registerPrompt } from "./src/prompt.ts";
 import { registerProvider } from "./src/provider.ts";
@@ -28,6 +30,8 @@ export default function piHarness(pi: ExtensionAPI) {
   registerQuestion(pi);
   registerSubagents(pi, config);
   registerSubagentPanel(pi, config);
+  registerJobs(pi, config);
+  registerJobPanel(pi, config);
   registerGoal(pi, config);
   const images = registerImages(pi, config);
   registerMetrics(pi, config, images);

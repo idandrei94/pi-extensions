@@ -201,6 +201,48 @@ const SETTING_DEFS: SettingDef[] = [
     defaultValue: DEFAULT_CONFIG.subagents.defaultThinking,
   },
 
+  // Jobs
+  {
+    id: "harness.jobs.maxConcurrency",
+    category: "Jobs",
+    label: "Max concurrent jobs",
+    description: "Maximum background jobs running at once; extras queue",
+    kind: "number",
+    integer: true,
+    min: 1,
+    defaultValue: DEFAULT_CONFIG.jobs.maxConcurrency,
+  },
+  {
+    id: "harness.jobs.healthCheckIntervalMs",
+    category: "Jobs",
+    label: "Health check interval ms",
+    description: "Wake the session to check a running job this often",
+    kind: "number",
+    integer: true,
+    min: 1000,
+    defaultValue: DEFAULT_CONFIG.jobs.healthCheckIntervalMs,
+  },
+  {
+    id: "harness.jobs.hardTimeoutMs",
+    category: "Jobs",
+    label: "Hard timeout ms",
+    description: "Kill a job that runs longer than this",
+    kind: "number",
+    integer: true,
+    min: 1000,
+    defaultValue: DEFAULT_CONFIG.jobs.hardTimeoutMs,
+  },
+  {
+    id: "harness.jobs.maxOutputBytes",
+    category: "Jobs",
+    label: "Max output bytes",
+    description: "Cap on captured stdout/stderr per job",
+    kind: "number",
+    integer: true,
+    min: 1024,
+    defaultValue: DEFAULT_CONFIG.jobs.maxOutputBytes,
+  },
+
   // Images
   {
     id: "harness.images.budget",

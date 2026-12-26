@@ -497,3 +497,26 @@
   - Subagent runs are observable without changing how they are spawned.
   - Steering is not available because print-mode children do not accept input.
   - Registry state is in-memory only; it is not persisted across sessions.
+
+## ADR-030: Background jobs
+
+- **Status:** accepted
+- **Context:** The agent needs to run long shell commands without blocking the
+  turn, and the user wants a `/jobs` panel and a footer count like `/agents`.
+- **Decision:** add a `job` tool (start/list/output/abort) that runs shell
+  commands in the background. `harness.jobs.maxConcurrency` (default 4) limits
+  concurrent jobs; extras queue and the session is poked when a queued job
+  starts. While a job runs, the session is woken every
+  `healthCheckIntervalMs` (default 5 min) to check its health; jobs have a hard
+  timeout of `hardTimeoutMs` (default 30 min) and output is capped at
+  `maxOutputBytes` (default 256 KB). A finished job wakes the session with a
+  `<background-result kind="shell" id="..." state="..." exit="...">` message.
+  `/jobs` opens a bordered panel (active by default, `ctrl+a` toggles history)
+  with status, command, elapsed, exit code, and output; `x` aborts a running
+  job. The footer shows `⠖ N jobs`.
+- **Consequences:**
+  - Long commands do not block the agent turn.
+  - Queued jobs do not get health-check wakes; they poke the session when they
+    start.
+  - Job state is in-memory only; it is not persisted across sessions.
+  - The process-tree kill helper is shared with subagents.

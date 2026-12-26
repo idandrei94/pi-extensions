@@ -24,6 +24,12 @@ export interface HarnessConfig {
     defaultModel: string;
     defaultThinking: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   };
+  jobs: {
+    maxConcurrency: number;
+    healthCheckIntervalMs: number;
+    hardTimeoutMs: number;
+    maxOutputBytes: number;
+  };
   images: {
     budget: number;
     evictionStepPercent: number;
@@ -92,6 +98,12 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     timeoutMs: 600000,
     defaultModel: "tirith/deepseek-v4.1-flash-400k",
     defaultThinking: "high",
+  },
+  jobs: {
+    maxConcurrency: 4,
+    healthCheckIntervalMs: 300000,
+    hardTimeoutMs: 1800000,
+    maxOutputBytes: 262144,
   },
   images: {
     budget: 32,
@@ -203,6 +215,25 @@ export function loadConfig(_pi: ExtensionAPI): HarnessConfig {
     1000,
     3600000,
     DEFAULT_CONFIG.subagents.timeoutMs,
+  );
+  config.jobs.maxConcurrency = clampInt(config.jobs.maxConcurrency, 1, 32, DEFAULT_CONFIG.jobs.maxConcurrency);
+  config.jobs.healthCheckIntervalMs = clampInt(
+    config.jobs.healthCheckIntervalMs,
+    1000,
+    3600000,
+    DEFAULT_CONFIG.jobs.healthCheckIntervalMs,
+  );
+  config.jobs.hardTimeoutMs = clampInt(
+    config.jobs.hardTimeoutMs,
+    1000,
+    86400000,
+    DEFAULT_CONFIG.jobs.hardTimeoutMs,
+  );
+  config.jobs.maxOutputBytes = clampInt(
+    config.jobs.maxOutputBytes,
+    1024,
+    10485760,
+    DEFAULT_CONFIG.jobs.maxOutputBytes,
   );
   config.images.budget = clampInt(config.images.budget, 1, 1000, DEFAULT_CONFIG.images.budget);
   config.images.evictionStepPercent = clampInt(
