@@ -21,6 +21,7 @@ import { formatTokens } from "./metrics-calc.ts";
 import { killProcessTree } from "./process-tree.ts";
 import { Semaphore } from "./semaphore.ts";
 import { isAgentFileInsideDir, resolveContainedCwd } from "./subagent-paths.ts";
+import { getFinalOutput, substitutePrevious } from "./subagent-output.ts";
 import { finishSubagent, registerSubagent, updateSubagent } from "./subagent-registry.ts";
 
 type AgentScope = "user" | "project" | "both";
@@ -186,18 +187,6 @@ function discoverAgents(
     for (const agent of projectAgents) map.set(agent.name, agent);
   }
   return { agents: Array.from(map.values()), projectAgentsDir };
-}
-
-function getFinalOutput(messages: Message[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i];
-    if (msg.role === "assistant") {
-      for (const part of msg.content) {
-        if (part.type === "text") return part.text;
-      }
-    }
-  }
-  return "";
 }
 
 function isFailedResult(result: SingleResult): boolean {
@@ -403,8 +392,6 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         tmpPromptPath = tmp.filePath;
         args.push("--append-system-prompt", tmpPromptPath);
       }
-      args.push(`Task: ${task}`);
-
       const env = {
         ...process.env,
         PI_HARNESS_SUBAGENT_DEPTH: String(Number(process.env.PI_HARNESS_SUBAGENT_DEPTH ?? "0") + 1),
@@ -419,6 +406,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         let exited = false;
         let closed = false;
         let killTimer: ReturnType<typeof setTimeout> | undefined;
+        let graceTimer: ReturnType<typeof setTimeout> | undefined;
         let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
         let buffer = "";
         let proc: ReturnType<typeof spawn>;
@@ -467,6 +455,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           settled = true;
           closed = true;
           if (killTimer) clearTimeout(killTimer);
+          if (graceTimer) clearTimeout(graceTimer);
           if (timeoutTimer) clearTimeout(timeoutTimer);
           if (signal) signal.removeEventListener("abort", abortProcess);
           resolve(result);
@@ -488,9 +477,13 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
             cwd: resolved.cwd,
             env,
             shell: false,
-            stdio: ["ignore", "pipe", "pipe"],
+            stdio: ["pipe", "pipe", "pipe"],
             detached: process.platform !== "win32",
           });
+          // Pass the task via stdin so long chain prompts do not hit Windows
+          // command-line limits.
+          proc.stdin?.on("error", () => {});
+          proc.stdin?.end(`Task: ${task}`, "utf8");
         } catch (error) {
           finish({ code: null, signal: null, spawnError: error instanceof Error ? error : new Error(String(error)) });
           return;
@@ -513,8 +506,16 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         proc.stderr?.on("data", (data) => {
           if (currentResult.stderr.length < 65536) currentResult.stderr += data.toString();
         });
-        proc.on("exit", () => {
+        proc.on("exit", (code, terminationSignal) => {
           exited = true;
+          // A grandchild can hold stdout/stderr open so `close` never fires.
+          // Settle after a short grace period and tear down the pipes.
+          graceTimer = setTimeout(() => {
+            if (settled) return;
+            proc.stdout?.destroy();
+            proc.stderr?.destroy();
+            finish({ code, signal: terminationSignal });
+          }, 500);
         });
         proc.on("close", (code, terminationSignal) => {
           if (buffer.trim()) processLine(buffer);
@@ -567,6 +568,16 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         model: currentResult.model,
         usage: { ...currentResult.usage },
         status: currentResult.status,
+      });
+      return currentResult;
+    } catch (error) {
+      currentResult.status = "failed";
+      currentResult.errorMessage = error instanceof Error ? error.message : String(error);
+      emitUpdate();
+      finishSubagent(recordId, {
+        status: "failed",
+        errorMessage: currentResult.errorMessage,
+        endedAt: Date.now(),
       });
       return currentResult;
     } finally {
@@ -737,7 +748,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         let previousOutput = "";
         for (let i = 0; i < params.chain.length; i++) {
           const step = params.chain[i];
-          const taskWithContext = step.task.replace(/\{previous\}/g, previousOutput);
+          const taskWithContext = substitutePrevious(step.task, previousOutput);
           const result = await runSingleAgent(
             ctx,
             step.agent,
