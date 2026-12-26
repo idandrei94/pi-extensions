@@ -238,7 +238,7 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (215 tests)
+npm test                 # unit tests (378 tests)
 npm run test:mock        # mock OpenAI server scenarios
 npm run test:mock:review # review-finding regression scenarios
 npm run test:mock:agents # /agents subagent panel scenario
@@ -247,7 +247,7 @@ node tests/mock-open-findings.mjs  # open-finding scenarios (Docker/Linux)
 node tests/mock-btw.mjs  # /btw payload and no-session-mutation checks
 node tests/live-btw.mjs  # live /btw against StrixFold
 node tests/settings-menu.mjs  # /settings menu persistence + reload (RPC fallback)
-npm run test:live        # live StrixFold scenarios (requires Pi CLI + StrixFold)
+npm run test:live        # live StrixFold scenarios (requires Pi CLI + StrixFold; no API key needed)
 ```
 
 The mock tests need a base agent dir installed at

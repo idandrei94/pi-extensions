@@ -9,7 +9,7 @@
     "test:mock:agents": "node tests/mock-agents.mjs",
     "test:mock:jobs": "node tests/mock-jobs.mjs",
     "test:settings": "node tests/settings-menu.mjs",
-    "test:live": "node tests/live-smoke.mjs && node tests/live-image-error.mjs && node tests/live-implementer.mjs && node tests/live-compaction.mjs && node tests/live-goal-skills.mjs",
+    "test:live": "node tests/live-smoke.mjs && node tests/live-image-error.mjs && node tests/live-implementer.mjs && node tests/live-compaction.mjs && node tests/live-goal-skills.mjs && node tests/live-btw.mjs",
     "install-harness": "node scripts/install.mjs"
   }
 }
