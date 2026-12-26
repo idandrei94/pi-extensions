@@ -5,12 +5,12 @@ export function wrapSubmit(
   recordHistory?: (text: string) => void,
 ): (text: string) => void {
   return (text: string) => {
-    recordHistory?.(text);
     if (text === "/settings" || text === "/harness-settings") {
-      clearEditor();
-      openSettings();
+      clearEditor?.();
+      openSettings?.();
       return;
     }
+    recordHistory?.(text);
     builtInSubmit?.(text);
   };
 }

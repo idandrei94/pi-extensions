@@ -30,7 +30,7 @@ export function loadHistory(limit = DEFAULT_LIMIT): string[] {
       .map((item) => item.trim())
       .filter(Boolean);
     // File stores newest first; keep the most recent `limit` entries.
-    return entries.slice(0, Math.max(1, limit));
+    return entries.slice(0, Math.max(0, limit));
   } catch {
     return [];
   }
@@ -40,8 +40,12 @@ export function saveHistory(entries: string[], limit = DEFAULT_LIMIT): void {
   try {
     const file = historyFilePath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const trimmed = entries.map((item) => item.trim()).filter(Boolean).slice(0, Math.max(1, limit));
-    fs.writeFileSync(file, `${JSON.stringify(trimmed, null, 2)}\n`, "utf8");
+    const trimmed = entries.map((item) => item.trim()).filter(Boolean).slice(0, Math.max(0, limit));
+    const data = `${JSON.stringify(trimmed, null, 2)}\n`;
+    // Atomic write: temp file then rename, with restrictive permissions.
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, data, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmp, file);
   } catch {
     // History persistence is best-effort; never break the editor.
   }
@@ -58,7 +62,9 @@ export function addHistoryEntry(entries: string[], text: string, limit = DEFAULT
 
 export function isInternalNudge(text: string): boolean {
   return (
-    text.includes("getting stuck in a thinking loop") ||
+    text.startsWith("I noticed you are getting stuck in a thinking loop") ||
+    text.startsWith("You are getting stuck in a thinking loop") ||
+    text.startsWith("You appear to be stuck and not making progress") ||
     text.startsWith("You appear to be repeating yourself in your thinking") ||
     text.startsWith("You appear to need user input to make progress")
   );
@@ -74,7 +80,7 @@ export function extractHistoryFromSession(branch: any[]): string[] {
       // A goal kickoff is sent as a hidden custom message, so Pi does not
       // persist the user's `/goal <objective>` command as a user message.
       // Reconstruct the command from the kickoff's objective instead.
-      if (text.includes("<untrusted_objective>")) continue;
+      if (text.includes("\n<untrusted_objective>") || text.startsWith("<untrusted_objective>")) continue;
       // Loop-guard nudges are sent as real user messages; keep them out of
       // the user's prompt history.
       if (isInternalNudge(text)) continue;
