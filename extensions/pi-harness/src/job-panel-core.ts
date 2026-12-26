@@ -1,5 +1,6 @@
 import { isActiveJobStatus, type JobRecord, type JobStatus } from "./job-registry.ts";
 import { formatElapsed } from "./subagent-panel-core.ts";
+import { sanitizeLine, sanitizeTerminalText } from "./terminal-text.ts";
 
 export interface JobRow {
   id: string;
@@ -29,8 +30,8 @@ export function statusGlyph(status: JobStatus): string {
 }
 
 export function jobLabel(record: JobRecord): string {
-  if (record.label && record.label.trim()) return record.label.trim();
-  return record.command.split("\n")[0].trim();
+  if (record.label && record.label.trim()) return sanitizeLine(record.label.trim());
+  return sanitizeLine(record.command.split("\n")[0].trim());
 }
 
 export function formatJobStats(record: JobRecord, now: number): string {
@@ -64,8 +65,8 @@ export function buildJobRows(
 
 export function buildJobDetailLines(record: JobRecord, maxOutputBytes?: number): string[] {
   const lines: string[] = [];
-  const stdout = record.stdout.replace(/\r\n/g, "\n").trimEnd();
-  const stderr = record.stderr.replace(/\r\n/g, "\n").trimEnd();
+  const stdout = sanitizeTerminalText(record.stdout).trimEnd();
+  const stderr = sanitizeTerminalText(record.stderr).trimEnd();
   if (stdout) lines.push(...stdout.split("\n"));
   if (stderr) {
     if (lines.length > 0) lines.push("");

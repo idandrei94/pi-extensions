@@ -19,6 +19,7 @@ import {
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { DEFAULT_CONFIG, type HarnessConfig } from "./config.ts";
+import { sanitizeLine } from "./terminal-text.ts";
 import { addPendingImage, pendingImageIds, pendingPreviewLines, readClipboardImage, syncPendingImages, tokenFor } from "./image-paste.ts";
 import { expandMarkerAt } from "./paste-expand.ts";
 import { addHistoryEntry, extractHistoryFromSession, isInternalNudge, loadHistory, saveHistory, setHistoryAgentDir } from "./prompt-history.ts";
@@ -743,6 +744,10 @@ function currentValueFor(settings: Record<string, any>, def: SettingDef): string
   return formatValue(value === undefined ? def.defaultValue : value, def);
 }
 
+function displayValueFor(settings: Record<string, any>, def: SettingDef): string {
+  return sanitizeLine(currentValueFor(settings, def));
+}
+
 class TextInputSubmenu extends Container {
   private readonly input: Input;
   private readonly errorText: Text;
@@ -811,7 +816,7 @@ class HarnessSettingsComponent extends Container {
     this.onClose = onClose;
 
     const items: SettingItem[] = SETTING_DEFS.map((def) => {
-      const currentValue = currentValueFor(settings, def);
+      const currentValue = displayValueFor(settings, def);
       if (def.kind === "boolean") {
         return {
           id: def.id,
@@ -1137,7 +1142,7 @@ async function openHarnessSettingsRpc(pi: ExtensionAPI, ctx: any): Promise<void>
     const category = await ctx.ui.select("Harness settings", [...categories, "Done"]);
     if (!category || category === "Done") break;
     const defs = SETTING_DEFS.filter((def) => def.category === category);
-    const labels = defs.map((def) => `${def.label}: ${currentValueFor(settings, def)}`);
+    const labels = defs.map((def) => `${def.label}: ${displayValueFor(settings, def)}`);
     const choice = await ctx.ui.select(`${category} settings`, [...labels, "Back"]);
     if (!choice || choice === "Back") continue;
     const def = defs[labels.indexOf(choice)];

@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { sanitizeLine } from "./terminal-text.ts";
 
 interface QuestionOption {
   label: string;
@@ -127,7 +128,7 @@ Usage notes:
     },
     renderCall(args, theme) {
       const questions = Array.isArray(args.questions) ? args.questions : [];
-      const first = questions[0]?.question ?? "...";
+      const first = sanitizeLine(questions[0]?.question ?? "...");
       const extra = questions.length > 1 ? ` (+${questions.length - 1})` : "";
       return new Text(theme.fg("toolTitle", theme.bold("question ")) + theme.fg("muted", first + extra), 0, 0);
     },
@@ -135,11 +136,11 @@ Usage notes:
       const details = result.details as QuestionDetails | undefined;
       if (!details) {
         const text = result.content[0];
-        return new Text(text?.type === "text" ? text.text : "", 0, 0);
+        return new Text(text?.type === "text" ? sanitizeLine(text.text) : "", 0, 0);
       }
       const lines = details.questions.map((q, i) => {
         const answer = details.answers[i]?.length ? details.answers[i].join(", ") : "(unanswered)";
-        return `${theme.fg("muted", q.header || q.question)}: ${theme.fg("accent", answer)}`;
+        return `${theme.fg("muted", sanitizeLine(q.header || q.question))}: ${theme.fg("accent", sanitizeLine(answer))}`;
       });
       return new Text(lines.join("\n"), 0, 0);
     },

@@ -6,6 +6,8 @@
  * and never mutate the session.
  */
 
+import { sanitizeLine } from "./terminal-text.ts";
+
 export const BTW_INSTRUCTIONS = [
   "The user is asking a quick side question about the conversation so far.",
   "Answer directly and concisely in markdown from what you already know.",
@@ -86,8 +88,9 @@ export function scrollWindow(lines: string[], scrollTop: number, visibleRows: nu
 
 /** One-line preview of the question for the overlay header. */
 export function questionPreview(question: string, max = 80): string {
-  const line = question.replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  const line = sanitizeLine(question).replace(/\s+/g, " ").trim();
+  const limit = Math.max(1, max);
+  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
 }
 
 /** Chrome lines around the answer body: header, top rule, bottom rule, footer. */
@@ -124,7 +127,7 @@ export function renderBtwView(input: BtwViewInput): BtwViewOutput {
     ` ${theme.fg("accent", theme.bold("/btw"))} ${theme.fg("muted", questionPreview(input.question, Math.max(10, width - 9)))}`,
     width,
   );
-  const body = scrollWindow(input.bodyLines, top, rows).map((line) => truncate(line, width));
+  const body = scrollWindow(input.bodyLines, top, rows).map((line) => truncate(sanitizeLine(line), width));
   while (body.length < rows) body.push("");
   const total = input.bodyLines.length;
   const position = total > rows ? `${top + 1}–${Math.min(total, top + rows)} of ${total} · ` : "";

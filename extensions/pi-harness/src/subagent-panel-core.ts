@@ -1,5 +1,6 @@
 import { formatTokens } from "./metrics-calc.ts";
 import { isActiveSubagentStatus, type SubagentRecord, type SubagentStatus } from "./subagent-registry.ts";
+import { sanitizeLine } from "./terminal-text.ts";
 
 export interface AgentRow {
   id: string;
@@ -63,7 +64,7 @@ export function buildAgentRows(
   return filterSubagents(records, options.activeOnly).map((record) => ({
     id: record.id,
     glyph: statusGlyph(record.status),
-    label: `${record.agent}: ${record.task}`,
+    label: sanitizeLine(`${record.agent}: ${record.task}`),
     stats: formatAgentStats(record, options.now),
     active: isActiveSubagentStatus(record.status),
   }));
@@ -121,5 +122,5 @@ export function buildDetailLines(record: SubagentRecord): string[] {
     lines.push("Final:");
     for (const line of finalText.split("\n")) lines.push(line);
   }
-  return lines;
+  return lines.map(sanitizeLine);
 }

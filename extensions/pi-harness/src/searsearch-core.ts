@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { sanitizeLine } from "./terminal-text.ts";
 
 export interface SearxngResult {
   title?: string;
@@ -54,10 +55,10 @@ export function formatSearxngResults(
   for (let i = 0; i < pages.length; i++) {
     const data = pages[i];
     if (i === 0) {
-      if (data.answers?.length) header.push(`Answers: ${data.answers.join(" | ")}`);
-      if (data.corrections?.length) header.push(`Corrections: ${data.corrections.join(" | ")}`);
+      if (data.answers?.length) header.push(`Answers: ${data.answers.map(sanitizeLine).join(" | ")}`);
+      if (data.corrections?.length) header.push(`Corrections: ${data.corrections.map(sanitizeLine).join(" | ")}`);
       for (const box of data.infoboxes ?? []) {
-        if (box.title && box.content) header.push(`Info [${box.title}]: ${box.content}`);
+        if (box.title && box.content) header.push(`Info [${sanitizeLine(box.title)}]: ${sanitizeLine(box.content)}`);
       }
     }
     if (data.results?.length) results.push(...data.results);
@@ -68,15 +69,15 @@ export function formatSearxngResults(
   }
 
   const seen = new Set<string>();
-  const lines: string[] = [`SearXNG results for: ${query}`, ...header, ""];
+  const lines: string[] = [`SearXNG results for: ${sanitizeLine(query)}`, ...header, ""];
   for (const r of results) {
     if (lines.filter((line) => line.startsWith("   URL: ")).length >= maxResults) break;
     if (!r.url || seen.has(r.url)) continue;
     seen.add(r.url);
-    lines.push(`${seen.size}. ${r.title ?? "(untitled)"}`);
-    lines.push(`   URL: ${r.url}`);
-    if (r.content) lines.push(`   ${r.content.replace(/\s+/g, " ").trim()}`);
-    const meta = [r.engine, r.publishedDate].filter(Boolean).join(", ");
+    lines.push(`${seen.size}. ${sanitizeLine(r.title ?? "(untitled)")}`);
+    lines.push(`   URL: ${sanitizeLine(r.url)}`);
+    if (r.content) lines.push(`   ${sanitizeLine(r.content.replace(/\s+/g, " ").trim())}`);
+    const meta = [r.engine, r.publishedDate].filter(Boolean).map(sanitizeLine).join(", ");
     if (meta) lines.push(`   (${meta})`);
     lines.push("");
   }
