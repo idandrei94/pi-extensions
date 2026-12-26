@@ -575,3 +575,33 @@ the 7 failing edge-case tests.
 
 Baseline test state at the time of the review: 217 unit tests pass. With the
 new edge-case files: 278 tests, 271 pass, 7 skipped.
+
+## Review fixes (2026-12-26)
+
+All 35 tickets under `.scratch/review-fixes/issues/` are implemented and closed.
+Unit tests: 376 pass, 0 fail, 0 skipped. Pi integration tests all pass:
+`mock-core`, `mock-advanced`, `mock-goal-skills`, `mock-review-findings`,
+`mock-agents`, `mock-jobs`, `mock-btw`, `settings-menu`.
+
+### Gotchas & key learnings
+
+- Pi's `UndoStack.push` deep-clones snapshots (`structuredClone`), so the paste
+  undo snapshot keeps its own copy of the paste map. The review's "undo restores
+  the cleared map" finding was a false positive.
+- Pi's `navigateTree` returns `editorText` for user messages; use it and only
+  set the editor when it is empty, otherwise rewind clobbers a draft.
+- `pi.events.on` returns an unsubscribe function; store it and call it on
+  `session_shutdown` to avoid duplicate handlers after reload.
+- `pi.appendUsage` persists only `kind/provider/model/usage/note` (no status).
+  Subagent completion status is encoded in `note` as `agent|status` so metrics
+  can reconstruct completed/failed counts after reload.
+- Prompt caching is prefix-based. Evicting the oldest images rewrites the prefix
+  once; keeping the evicted set stable afterwards keeps the prefix stable.
+- `Math.max(0, NaN)` is NaN, so guard numeric fields with `Number.isFinite`
+  before clamping.
+- Node strip-only TypeScript does not support parameter properties
+  (`constructor(private x: number)`); use explicit fields.
+- Windows file symlinks need privileges; directory junctions work for tests.
+- `--cacert` / Node `ca:` replace the default root store. Append the private CA
+  to `tls.rootCertificates` and try curl without `--cacert` first so public-CA
+  endpoints still work.

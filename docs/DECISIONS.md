@@ -538,3 +538,20 @@
   - The four new `tests/edge-cases-*.test.mjs` files are kept; the 7 tests that
     expose bugs are marked `test.skip` with ticket references until their
     tickets land.
+
+## ADR-032: Review fixes implemented
+
+- **Status:** accepted
+- **Context:** The 35 review tickets under `.scratch/review-fixes/issues/`
+  needed implementation, testing, and closure.
+- **Decision:** implement all 35 tickets. Extract pure logic into small modules
+  (`terminal-text`, `config-core`, `subagent-paths`, `subagent-output`,
+  `job-output`, `image-keys`, `image-dimensions`, `compaction-cut`,
+  `compaction-fit`, `compaction-utils`, `metrics-calc`, `fork-core`,
+  `question-core`, `prompt-core`, `settings-core`, `btw-core`) so each fix is
+  unit-testable without the Pi runtime. Keep the Pi integration tests green.
+- **Consequences:**
+  - 376 unit tests pass, 0 skipped; all 8 mock Pi integration suites pass.
+  - Pure modules are testable in plain Node; Pi-dependent wiring stays thin.
+  - Subagent status is persisted in the usage `note` field (`agent|status`) so
+    metrics reconstruct completed/failed counts after reload.
