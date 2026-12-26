@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Text } from "@earendil-works/pi-tui";
@@ -18,6 +17,7 @@ import {
 } from "./job-registry.ts";
 import { killProcessTree } from "./process-tree.ts";
 import { BoundedOutput } from "./job-output.ts";
+import { resolveContainedCwd } from "./subagent-paths.ts";
 import { Semaphore } from "./semaphore.ts";
 import { formatElapsed } from "./subagent-panel-core.ts";
 
@@ -81,7 +81,8 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
   };
 
   const renderJobStarted = (record: JobRecord): string => {
-    return `<background-started id="${record.id}">\nQueued job ${record.id} started running: ${record.command}\n</background-started>`;
+    const command = record.command.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return `<background-started id="${record.id}">\nQueued job ${record.id} started running: ${command}\n</background-started>`;
   };
 
   const renderJobHealth = (record: JobRecord): string => {
@@ -216,12 +217,11 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
   const startJob = (ctx: any, params: any): JobRecord | { error: string } => {
     const command = typeof params.command === "string" ? params.command.trim() : "";
     if (!command) return { error: "job start requires a command" };
-    const base = path.resolve(ctx.cwd);
-    const cwd = path.resolve(ctx.cwd, params.cwd ?? ".");
-    const rel = path.relative(base, cwd);
-    if (rel !== "" && (rel.startsWith("..") || path.isAbsolute(rel))) {
+    const contained = resolveContainedCwd(ctx.cwd, params.cwd);
+    if (!contained.ok) {
       return { error: `Working directory must stay inside the project: ${params.cwd}` };
     }
+    const cwd = contained.cwd;
     const wasQueued = semaphore.stats.active >= semaphore.stats.max;
     const id = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const record: JobRecord = {
