@@ -51,3 +51,19 @@ export function planImageErrorCut(
 
   return { firstKeptEntryId: originalFirstKeptEntryId, droppedMessages: [] };
 }
+
+/**
+ * Boundary for the image-error fallback compaction: the entry after the error
+ * assistant entry (which is deleted), or the trigger entry when the error is
+ * the last entry.
+ */
+export function firstKeptAfterError(
+  branchEntries: any[],
+  trigger: { triggerIndex: number; triggerEntryId?: string; errorAssistantEntryId?: string },
+): string | undefined {
+  const errorIndex = trigger.errorAssistantEntryId
+    ? branchEntries.findIndex((entry) => entry?.id === trigger.errorAssistantEntryId)
+    : -1;
+  const afterError = errorIndex >= 0 ? branchEntries[errorIndex + 1] : undefined;
+  return afterError?.id ?? trigger.triggerEntryId;
+}

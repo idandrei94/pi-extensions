@@ -59,3 +59,22 @@ test("whole context kept: dropped messages are collected for summarization", () 
   assert.equal(plan.firstKeptEntryId, "e4");
   assert.deepEqual(plan.droppedMessages.map((m) => m.content), ["first"]);
 });
+
+import { firstKeptAfterError } from "../extensions/pi-harness/src/compaction-cut.ts";
+
+test("firstKeptAfterError skips past the deleted error entry", () => {
+  const entries = [
+    entry("e1", { role: "user", content: "img" }),
+    entry("e2", { role: "assistant", stopReason: "error" }),
+    entry("e3", { role: "user", content: "next" }),
+  ];
+  assert.equal(firstKeptAfterError(entries, { triggerIndex: 0, triggerEntryId: "e1", errorAssistantEntryId: "e2" }), "e3");
+});
+
+test("firstKeptAfterError falls back to the trigger entry when the error is last", () => {
+  const entries = [
+    entry("e1", { role: "user", content: "img" }),
+    entry("e2", { role: "assistant", stopReason: "error" }),
+  ];
+  assert.equal(firstKeptAfterError(entries, { triggerIndex: 0, triggerEntryId: "e1", errorAssistantEntryId: "e2" }), "e1");
+});

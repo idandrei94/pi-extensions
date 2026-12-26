@@ -10,6 +10,7 @@ import {
   wasImageErrorCompactionCompleted,
 } from "./image-error-state.ts";
 import { deepSeekRequestImageDimensions } from "./image-grid.ts";
+import { firstKeptAfterError } from "./compaction-cut.ts";
 
 interface ImageBlock {
   type: "image";
@@ -262,8 +263,10 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
     clearPendingImageError();
   });
 
-  pi.on("session_compact", async () => {
+  pi.on("session_compact", async (event) => {
     evictedKeys.clear();
+    const method = (event.compactionEntry as any)?.details?.method;
+    if (typeof method === "string" && method.startsWith("image-error")) clearPendingImageError();
   });
 
   pi.on("session_tree", async () => {
@@ -349,9 +352,8 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
     const branch = ctx.sessionManager.getBranch?.() ?? [];
     const trigger = findImageErrorTrigger(branch);
     if (!trigger) return;
-    const nextEntry = branch[trigger.triggerIndex + 1];
-    const firstKeptEntryId = nextEntry?.id ?? trigger.errorAssistantEntryId;
-    clearPendingImageError();
+    const firstKeptEntryId = firstKeptAfterError(branch, trigger);
+    if (!firstKeptEntryId) return;
     return {
       entries: [
         ...event.entries,
