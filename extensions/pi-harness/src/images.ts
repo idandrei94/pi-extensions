@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resizeImage } from "@earendil-works/pi-coding-agent";
 import type { HarnessConfig } from "./config.ts";
 import { findImageErrorTrigger, isImageLimitError } from "./image-error.ts";
+import { hashImage, messageKeyFor } from "./image-keys.ts";
 import {
   clearPendingImageError,
   hasPendingImageError,
@@ -33,17 +33,6 @@ interface ResizeCacheEntry {
 
 function isImageBlock(block: any): block is ImageBlock {
   return block && block.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string";
-}
-
-function hashImage(block: ImageBlock): string {
-  return createHash("sha256").update(block.mimeType).update(":").update(block.data).digest("hex");
-}
-
-function messageKeyFor(message: any, index: number): string {
-  if (message.role === "user") return `user:${message.timestamp ?? index}`;
-  if (message.role === "toolResult") return `toolResult:${message.toolCallId ?? index}`;
-  if (message.role === "custom") return `custom:${message.customType ?? "custom"}:${message.timestamp ?? index}`;
-  return `${message.role ?? "message"}:${message.timestamp ?? index}`;
 }
 
 function collectImages(messages: any[]): ImageLocation[] {
@@ -303,7 +292,9 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
   };
 
   const transformMessages = async (messages: any[]): Promise<void> => {
-    // 1. Keep already-evicted images dropped (cache-aware: prefix stays stable).
+    // 1. Keep already-evicted images dropped so the prefix is stable across
+    // turns. The first eviction of an image rewrites the prefix once (a
+    // one-time cache miss); after that the evicted set is unchanged.
     const plan = planEviction(collectImages(messages));
     for (const location of plan.alreadyEvicted) {
       replaceWithPlaceholder(messages, location, budget);
