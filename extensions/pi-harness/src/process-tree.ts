@@ -41,7 +41,11 @@ export function killProcessTree(pid: number | undefined, sig: NodeJS.Signals): v
   if (!pid) return;
   if (process.platform === "win32") {
     try {
-      spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+      const child = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.on("error", () => {});
     } catch {}
     return;
   }

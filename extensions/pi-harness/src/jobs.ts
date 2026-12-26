@@ -17,15 +17,19 @@ import {
   type JobStatus,
 } from "./job-registry.ts";
 import { killProcessTree } from "./process-tree.ts";
+import { BoundedOutput } from "./job-output.ts";
 import { Semaphore } from "./semaphore.ts";
 import { formatElapsed } from "./subagent-panel-core.ts";
 
 interface JobState {
   aborted: boolean;
   timedOut: boolean;
+  finished?: boolean;
   proc?: ReturnType<typeof spawn>;
   healthTimer?: ReturnType<typeof setInterval>;
   timeoutTimer?: ReturnType<typeof setTimeout>;
+  killTimer?: ReturnType<typeof setTimeout>;
+  exitTimer?: ReturnType<typeof setTimeout>;
   release?: () => void;
 }
 
@@ -87,23 +91,15 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
 
   const appendOutput = (
     record: JobRecord,
+    output: BoundedOutput,
     stream: "stdout" | "stderr",
     chunk: Buffer,
     lastNotify: { at: number },
   ) => {
-    const used = record.stdout.length + record.stderr.length;
-    const remaining = config.jobs.maxOutputBytes - used;
-    if (remaining <= 0) {
-      if (!record.outputTruncated) {
-        record.outputTruncated = true;
-        updateJob(record.id, { outputTruncated: true });
-      }
-      return;
-    }
-    const text = chunk.toString("utf8");
-    const slice = text.length > remaining ? text.slice(0, remaining) : text;
-    record[stream] = record[stream] + slice;
-    if (slice.length < text.length) record.outputTruncated = true;
+    output.append(stream, chunk);
+    record.stdout = output.stdout;
+    record.stderr = output.stderr;
+    record.outputTruncated = output.truncated;
     const now = Date.now();
     if (now - lastNotify.at > 500) {
       lastNotify.at = now;
@@ -150,8 +146,9 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
     state.proc = proc;
 
     const lastNotify = { at: 0 };
-    proc.stdout?.on("data", (data: Buffer) => appendOutput(record, "stdout", data, lastNotify));
-    proc.stderr?.on("data", (data: Buffer) => appendOutput(record, "stderr", data, lastNotify));
+    const output = new BoundedOutput(config.jobs.maxOutputBytes);
+    proc.stdout?.on("data", (data: Buffer) => appendOutput(record, output, "stdout", data, lastNotify));
+    proc.stderr?.on("data", (data: Buffer) => appendOutput(record, output, "stderr", data, lastNotify));
 
     state.healthTimer = setInterval(() => {
       const current = getJob(record.id);
@@ -162,12 +159,20 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
     state.timeoutTimer = setTimeout(() => {
       state.timedOut = true;
       killProcessTree(proc.pid, "SIGTERM");
-      setTimeout(() => killProcessTree(proc.pid, "SIGKILL"), 5000);
+      if (!state.killTimer) {
+        state.killTimer = setTimeout(() => {
+          if (!state.finished) killProcessTree(proc.pid, "SIGKILL");
+        }, 5000);
+      }
     }, config.jobs.hardTimeoutMs);
 
     const finish = (status: JobStatus, exitCode: number | null, signal?: string) => {
+      if (state.finished) return;
+      state.finished = true;
       if (state.healthTimer) clearInterval(state.healthTimer);
       if (state.timeoutTimer) clearTimeout(state.timeoutTimer);
+      if (state.killTimer) clearTimeout(state.killTimer);
+      if (state.exitTimer) clearTimeout(state.exitTimer);
       release();
       finishJob(record.id, {
         status,
@@ -187,6 +192,20 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
       else if (state.aborted) finish("aborted", code, sig ?? undefined);
       else if (code === 0) finish("completed", code, sig ?? undefined);
       else finish("failed", code, sig ?? undefined);
+    });
+    proc.on("exit", (code, sig) => {
+      // A grandchild can hold stdout/stderr open so `close` never fires.
+      // Settle after a short grace period and tear down the pipes.
+      if (state.finished) return;
+      state.exitTimer = setTimeout(() => {
+        if (state.finished) return;
+        proc.stdout?.destroy();
+        proc.stderr?.destroy();
+        if (state.timedOut) finish("timed_out", code, sig ?? undefined);
+        else if (state.aborted) finish("aborted", code, sig ?? undefined);
+        else if (code === 0) finish("completed", code, sig ?? undefined);
+        else finish("failed", code, sig ?? undefined);
+      }, 500);
     });
     proc.on("error", (error) => {
       record.stderr += `\n${error.message}`;
@@ -231,6 +250,11 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
       if (record.status === "running") {
         state.aborted = true;
         killProcessTree(state.proc?.pid, "SIGTERM");
+        if (!state.killTimer) {
+          state.killTimer = setTimeout(() => {
+            if (!state.finished) killProcessTree(state.proc?.pid, "SIGKILL");
+          }, 5000);
+        }
       }
     };
     void runJob(ctx, record, controller, state, wasQueued);

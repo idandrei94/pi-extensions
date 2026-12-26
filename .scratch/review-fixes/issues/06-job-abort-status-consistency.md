@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Registry records mutate in place)
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Findings
 
