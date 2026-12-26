@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { isPathInside } from "./subagent-paths.ts";
 
 export interface GoalSkill {
   name: string;
@@ -42,8 +43,25 @@ export function skillSearchDirs(options: SkillSearchOptions): string[] {
   return dirs;
 }
 
-function findSkillFiles(dir: string, out: string[]): void {
-  if (!existsSync(dir)) return;
+const MAX_SKILL_DEPTH = 8;
+
+function findSkillFiles(
+  dir: string,
+  out: string[],
+  root: string,
+  visited: Set<string>,
+  depth: number,
+): void {
+  if (depth > MAX_SKILL_DEPTH) return;
+  let realDir: string;
+  try {
+    realDir = realpathSync(dir);
+  } catch {
+    return;
+  }
+  if (!isPathInside(root, realDir)) return;
+  if (visited.has(realDir)) return;
+  visited.add(realDir);
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -65,9 +83,9 @@ function findSkillFiles(dir: string, out: string[]): void {
       }
     }
     if (isFile && entry.name === "SKILL.md") {
-      out.push(full);
+      if (isPathInside(root, full)) out.push(full);
     } else if (isDirectory) {
-      findSkillFiles(full, out);
+      findSkillFiles(full, out, root, visited, depth + 1);
     }
   }
 }
@@ -104,7 +122,7 @@ export function resolveGoalSkills(
   const available = new Map<string, GoalSkill>();
   for (const dir of skillSearchDirs(options)) {
     const files: string[] = [];
-    findSkillFiles(dir, files);
+    if (existsSync(dir)) findSkillFiles(dir, files, dir, new Set<string>(), 0);
     for (const filePath of files) {
       let content: string;
       try {
