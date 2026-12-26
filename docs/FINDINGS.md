@@ -556,3 +556,22 @@ fixed these findings:
   space column on each side; callers render content at `width - 4` and pad each
   line with `truncateToWidth(line, innerWidth, "...", true)` so the right
   border lines up.
+
+## Review backlog (2026-12-26)
+
+A full two-axis review of the bundle (all 20 commits since `4131577`) was run
+with code-review subagents and test-only subagents. Code review covered all 41
+source files and produced ~16 high, ~55 medium, and the rest low/smell
+findings. Test-only subagents wrote four edge-case test files
+(`tests/edge-cases-*.test.mjs`, 61 tests) and 7 of those tests fail against the
+current code; they are marked `test.skip` with a ticket reference so the suite
+stays green.
+
+The findings are tracked as 35 tickets under
+`.scratch/review-fixes/issues/` (local markdown tracker). Prefactor tickets
+`01` (shared terminal text sanitizer), `02` (registry records mutate in place),
+and `03` (config loading safety) gate the dependent tickets. Ticket `35` covers
+the 7 failing edge-case tests.
+
+Baseline test state at the time of the review: 217 unit tests pass. With the
+new edge-case files: 278 tests, 271 pass, 7 skipped.

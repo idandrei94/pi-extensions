@@ -520,3 +520,21 @@
     start.
   - Job state is in-memory only; it is not persisted across sessions.
   - The process-tree kill helper is shared with subagents.
+
+## ADR-031: Review backlog as local tickets
+
+- **Status:** accepted
+- **Context:** A full review of the bundle produced ~70 actionable findings
+  across 41 files plus 7 failing edge-case tests. Implementing them all in one
+  pass is too large and risks half-done changes.
+- **Decision:** record the findings as 35 tickets in the local markdown tracker
+  at `.scratch/review-fixes/issues/`, numbered in dependency order with the
+  prefactor tickets first (`01` sanitizer, `02` registry mutation, `03` config
+  loading). Keep the 7 failing edge-case tests in ticket `35`. No source fixes
+  were applied in this pass.
+- **Consequences:**
+  - Each ticket is a small vertical slice that can be picked up independently.
+  - Dependent tickets declare their blockers in a `Blocked by:` line.
+  - The four new `tests/edge-cases-*.test.mjs` files are kept; the 7 tests that
+    expose bugs are marked `test.skip` with ticket references until their
+    tickets land.

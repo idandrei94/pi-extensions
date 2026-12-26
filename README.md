@@ -301,3 +301,11 @@ Verified in this workspace:
 - The private CA is trusted in-process only when Node 24's
   `tls.setDefaultCACertificates()` is available; older Node versions need
   `NODE_EXTRA_CA_CERTS`.
+
+## Review backlog
+
+A full review of the bundle (all 20 commits since `4131577`) is tracked as 35
+tickets under `.scratch/review-fixes/issues/`. The review covered all 41 source
+files and added four edge-case test files (`tests/edge-cases-*.test.mjs`, 61
+tests, 7 skipped with ticket references). See `docs/FINDINGS.md` and ADR-031 in
+`docs/DECISIONS.md`. No source fixes were applied in that pass.
