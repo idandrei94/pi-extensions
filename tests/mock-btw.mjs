@@ -84,7 +84,11 @@ try {
   const btw = await client.send({ id: "btw-1", type: "prompt", message: "/btw what word did you just say?" });
   check(btw.success && btw.data?.disposition === "handled", "/btw command handled", btw.data);
   const widget = await client.waitForFrame(
-    (frame) => frame.type === "extension_ui_request" && frame.method === "setWidget" && frame.widgetKey === "btw-answer",
+    (frame) =>
+      frame.type === "extension_ui_request" &&
+      frame.method === "setWidget" &&
+      frame.widgetKey === "btw-answer" &&
+      (frame.widgetLines ?? []).join("\n").includes("ALPHA"),
     60000,
     mark,
   );
