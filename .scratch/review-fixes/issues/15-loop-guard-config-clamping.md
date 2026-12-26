@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Config loading safety)
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Findings
 

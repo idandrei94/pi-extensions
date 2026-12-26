@@ -8,6 +8,7 @@ import {
   computeStaticSignals,
   createLoopGuardState,
   extractSteps,
+  markReviewAttempt,
   parseVerdict,
   shouldRunReview,
   type LoopGuardState,
@@ -52,6 +53,7 @@ export function registerLoopGuard(
   let thinkingState: ThinkingLoopState = createThinkingLoopState();
   let stepCounter = 0;
   let reviewInFlight = false;
+  let reviewToken = 0;
   let reviewAbort: AbortController | undefined;
 
   const activeGoal = (): GoalView | undefined => {
@@ -172,23 +174,20 @@ export function registerLoopGuard(
     if (!decision.run) return;
 
     reviewInFlight = true;
+    const token = ++reviewToken;
     const round = goal.rounds;
     const step = stepCounter;
+    state = markReviewAttempt(state, step, round, decision.reason);
     void runReview(ctx, goal.objective, steps, signals)
       .then((verdict) => {
         if (!verdict) return;
-        state = {
-          ...state,
-          lastReviewStep: step,
-          lastBackstopRound: decision.reason === "backstop" ? round : state.lastBackstopRound,
-        };
         const currentGoal = activeGoal();
         if (!currentGoal) return;
-        handleVerdict(ctx, verdict, currentGoal.objective, round, step);
+        handleVerdict(ctx, verdict, currentGoal.objective, currentGoal.rounds, step);
       })
       .catch(() => {})
       .finally(() => {
-        reviewInFlight = false;
+        if (reviewToken === token) reviewInFlight = false;
       });
   });
 
@@ -203,18 +202,15 @@ export function registerLoopGuard(
     if (!decision.run) return { suppressContinuation: false };
 
     reviewInFlight = true;
+    const token = ++reviewToken;
+    state = markReviewAttempt(state, stepCounter, goal.rounds, decision.reason);
     let verdict: LoopVerdict | null = null;
     try {
       verdict = await runReview(ctx, goal.objective, steps, signals);
     } finally {
-      reviewInFlight = false;
+      if (reviewToken === token) reviewInFlight = false;
     }
     if (!verdict) return { suppressContinuation: false };
-    state = {
-      ...state,
-      lastReviewStep: stepCounter,
-      lastBackstopRound: decision.reason === "backstop" ? goal.rounds : state.lastBackstopRound,
-    };
 
     const currentGoal = activeGoal();
     if (!currentGoal) return { suppressContinuation: false };
@@ -243,6 +239,7 @@ export function registerLoopGuard(
     state = createLoopGuardState();
     thinkingState = createThinkingLoopState();
     stepCounter = 0;
+    reviewToken++;
     reviewInFlight = false;
     reviewAbort?.abort();
     reviewAbort = undefined;

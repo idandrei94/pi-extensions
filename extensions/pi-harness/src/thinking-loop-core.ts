@@ -125,8 +125,12 @@ export function appendThinking(
   config: ThinkingLoopConfig,
 ): ThinkingLoopResult {
   if (!config.enabled) return { state, fire: false };
+  const sampleEvery = Math.max(1, config.sampleEveryChars);
+  const sustainedSamples = Math.max(1, config.sustainedSamples);
+  const cooldownSamples = Math.max(0, config.cooldownSamples);
+  const windowWords = Math.max(0, config.windowWords);
   let pending = state.pending + delta;
-  if (pending.length < config.sampleEveryChars) {
+  if (pending.length < sampleEvery) {
     return { state: { ...state, pending }, fire: false };
   }
 
@@ -135,33 +139,35 @@ export function appendThinking(
   let run = state.run;
   let lastNudgeSample = state.lastNudgeSample;
   let lastSample: ThinkingSampleStats | undefined;
+  let firingSample: ThinkingSampleStats | undefined;
   let fire = false;
 
-  // Take one sample per sampleEveryChars characters, even when a single delta
+  // Take one sample per sampleEvery characters, even when a single delta
   // carries more than one window.
-  while (pending.length >= config.sampleEveryChars) {
-    const chunk = pending.slice(0, config.sampleEveryChars);
-    pending = pending.slice(config.sampleEveryChars);
+  while (pending.length >= sampleEvery) {
+    const chunk = pending.slice(0, sampleEvery);
+    pending = pending.slice(sampleEvery);
     const chunkWords = tokenizeWords(chunk);
-    const window = config.windowWords > 0 ? [...words, ...chunkWords].slice(-config.windowWords) : [];
+    const window = windowWords > 0 ? [...words, ...chunkWords].slice(-windowWords) : [];
     const sample = computeSampleStats(window, config);
     samples += 1;
     run = sample.loopLikelihood >= config.threshold ? run + 1 : 0;
-    const sustained = run >= config.sustainedSamples;
-    const cooledDown = samples - lastNudgeSample >= config.cooldownSamples;
+    const sustained = run >= sustainedSamples;
+    const cooledDown = samples - lastNudgeSample >= cooldownSamples;
     const fireNow = sustained && cooledDown;
     if (fireNow) {
       run = 0;
       lastNudgeSample = samples;
+      if (!firingSample) firingSample = sample;
     }
     words = window;
     lastSample = sample;
-    fire = fireNow;
+    fire = fire || fireNow;
   }
 
   return {
     state: { pending, words, samples, run, lastNudgeSample },
-    sample: lastSample,
+    sample: firingSample ?? lastSample,
     fire,
   };
 }

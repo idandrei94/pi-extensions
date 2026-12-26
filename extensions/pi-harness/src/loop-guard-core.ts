@@ -291,6 +291,20 @@ export function shouldRunReview(
   return { run: false, reason: "none" };
 }
 
+/** Record that a review was attempted, so the cooldown applies even if it fails. */
+export function markReviewAttempt(
+  state: LoopGuardState,
+  step: number,
+  round: number,
+  reason: "suspicion" | "backstop" | "none",
+): LoopGuardState {
+  return {
+    ...state,
+    lastReviewStep: step,
+    lastBackstopRound: reason === "backstop" ? round : state.lastBackstopRound,
+  };
+}
+
 export function buildReviewPrompt(
   objective: string,
   steps: StepRecord[],
