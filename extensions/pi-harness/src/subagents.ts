@@ -302,6 +302,36 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
     if (details?.isError) return { isError: true };
   });
 
+  function collectDescendants(rootPid: number): number[] {
+    const children = new Map<number, number[]>();
+    try {
+      for (const entry of fs.readdirSync("/proc")) {
+        if (!/^\d+$/.test(entry)) continue;
+        const pid = Number(entry);
+        try {
+          const stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8");
+          const close = stat.lastIndexOf(")");
+          const rest = stat.slice(close + 2).split(" ");
+          const ppid = Number(rest[1]);
+          if (!children.has(ppid)) children.set(ppid, []);
+          children.get(ppid)!.push(pid);
+        } catch {}
+      }
+    } catch {
+      return [];
+    }
+    const result: number[] = [];
+    const stack = [rootPid];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      for (const child of children.get(current) ?? []) {
+        result.push(child);
+        stack.push(child);
+      }
+    }
+    return result;
+  }
+
   async function runSingleAgent(
     ctx: any,
     agentName: string,
@@ -388,12 +418,14 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
       };
 
       let wasAborted = false;
+      let timedOut = false;
       const outcome = await new Promise<ProcessOutcome>((resolve) => {
         const invocation = getPiInvocation(args);
         let settled = false;
         let exited = false;
         let closed = false;
         let killTimer: ReturnType<typeof setTimeout> | undefined;
+        let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
         let buffer = "";
         let proc: ReturnType<typeof spawn>;
 
@@ -441,15 +473,40 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           settled = true;
           closed = true;
           if (killTimer) clearTimeout(killTimer);
+          if (timeoutTimer) clearTimeout(timeoutTimer);
           if (signal) signal.removeEventListener("abort", abortProcess);
           resolve(result);
         };
+        const killTree = (sig: NodeJS.Signals) => {
+          if (!proc?.pid) return;
+          if (process.platform === "win32") {
+            try {
+              spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
+            } catch {}
+            return;
+          }
+          // Pi's bash tool spawns detached shells, so kill the whole descendant
+          // tree as well as the child's own process group.
+          const descendants = collectDescendants(proc.pid);
+          try {
+            process.kill(-proc.pid, sig);
+          } catch {
+            try {
+              proc.kill(sig);
+            } catch {}
+          }
+          for (const pid of descendants) {
+            try {
+              process.kill(pid, sig);
+            } catch {}
+          }
+        };
         const abortProcess = () => {
           if (closed || exited || proc.exitCode !== null || proc.signalCode !== null) return;
-          if (!proc.kill("SIGTERM")) return;
           wasAborted = true;
+          killTree("SIGTERM");
           killTimer = setTimeout(() => {
-            if (!closed && !exited) proc.kill("SIGKILL");
+            if (!closed && !exited) killTree("SIGKILL");
           }, 5000);
         };
 
@@ -459,10 +516,18 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
             env,
             shell: false,
             stdio: ["ignore", "pipe", "pipe"],
+            detached: process.platform !== "win32",
           });
         } catch (error) {
           finish({ code: null, signal: null, spawnError: error instanceof Error ? error : new Error(String(error)) });
           return;
+        }
+
+        if (config.subagents.timeoutMs > 0) {
+          timeoutTimer = setTimeout(() => {
+            timedOut = true;
+            abortProcess();
+          }, config.subagents.timeoutMs);
         }
 
         proc.stdout?.on("data", (data) => {
@@ -491,7 +556,10 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
 
       currentResult.exitCode = outcome.code;
       currentResult.terminationSignal = outcome.signal ?? undefined;
-      if (wasAborted) {
+      if (timedOut) {
+        currentResult.status = "failed";
+        currentResult.errorMessage ||= `Subagent timed out after ${config.subagents.timeoutMs}ms`;
+      } else if (wasAborted) {
         currentResult.status = "aborted";
         currentResult.errorMessage ||= "Subagent was aborted";
       } else if (outcome.spawnError) {

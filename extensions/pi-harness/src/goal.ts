@@ -251,7 +251,6 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
       0,
       Date.now(),
     );
-    persist();
     updateFooter(ctx);
   });
 
@@ -388,6 +387,7 @@ export function registerGoal(pi: ExtensionAPI, config: HarnessConfig) {
       goal = pauseGoal(goal, params.reason ?? "Paused by the model", now);
       persist();
       updateFooter(ctx);
+      if (!ctx.isIdle()) ctx.abort();
       return {
         content: [{ type: "text", text: `Goal paused: ${goal.reason}` }],
         details: { goal },

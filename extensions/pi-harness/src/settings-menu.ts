@@ -166,6 +166,16 @@ const SETTING_DEFS: SettingDef[] = [
     defaultValue: DEFAULT_CONFIG.subagents.maxParallelTasks,
   },
   {
+    id: "harness.subagents.timeoutMs",
+    category: "Subagents",
+    label: "Timeout ms",
+    description: "Kill a subagent that runs longer than this (milliseconds)",
+    kind: "number",
+    integer: true,
+    min: 1000,
+    defaultValue: DEFAULT_CONFIG.subagents.timeoutMs,
+  },
+  {
     id: "harness.subagents.allowProjectAgents",
     category: "Subagents",
     label: "Allow project agents",

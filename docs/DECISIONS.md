@@ -116,10 +116,11 @@
   rejected again.
 - **Decision:** proactively evict oldest images in steps (25% of budget) with
   eviction memory until compaction/tree change. If StrixFold still returns the
-  image-limit error, append an overflow hint in `message_end` so Pi runs overflow
-  compaction; the compaction hook excludes the trigger message from summary and
-  kept context. An `agent_before_settle` fallback appends a compaction draft when
-  Pi cannot prepare a cut point.
+  image-limit error, set a pending image-error flag in `message_end` (without
+  rewriting the persisted error message) and let the `agent_before_settle`
+  fallback append a compaction draft plus a `context_edit` that omits the error
+  message. The compaction hook excludes the trigger message from summary and
+  kept context.
 - **Consequences:**
   - Normal sessions stay under the limit without server errors.
   - Image errors recover automatically and do not poison later requests.
@@ -148,10 +149,11 @@
 - **Decision:** implement `/goal` commands, a `goal` tool for
   complete/blocked/pause/status, hidden kickoff/continuation messages on
   `agent_settled`, stall detection based on tool activity, and footer status.
-  `/goal pause` also aborts the running agent. A goal runs until the agent
-  marks it complete, the user pauses/clears it, or stall detection pauses it.
-  There is no token budget and no round cap; token usage is tracked for
-  reporting only.
+  `/goal pause` and the `goal` tool's `pause` action abort the running agent.
+  Goal state is persisted on state changes (create, round end, pause, complete),
+  not on every assistant message. A goal runs until the agent marks it complete,
+  the user pauses/clears it, or stall detection pauses it. There is no token
+  budget and no round cap; token usage is tracked for reporting only.
 - **Consequences:**
   - No extra reviewer LLM call per round.
   - The model must call the goal tool with evidence to complete a goal.
@@ -432,3 +434,45 @@
     summary already preserves.
   - The post-compaction turn changes the conversation prefix and invalidates
     the prompt cache from that point.
+
+## ADR-028: Review-finding fixes
+
+- **Status:** accepted
+- **Context:** A code review produced confirmed findings across the pure modules
+  and the Pi runtime. Regression tests live in `tests/review-findings.test.mjs`
+  (unit), `tests/mock-review-findings.mjs` (fixed findings), and
+  `tests/mock-open-findings.mjs` (open findings, run in Docker).
+- **Decision:** fix the confirmed findings:
+  - goal: require evidence to complete, default usage fields, singular round
+    footer, persist on state changes only, goal tool pause aborts.
+  - goal skills: top-level frontmatter name, escape skill block attributes.
+  - loop guard: fix `--rm` classification, unicode jaccard, robust verdict
+    parsing, strict threshold, payload rewrite, cooldown on failure, concurrent
+    review guard.
+  - thinking loop: `topRepeatedNgram` count, per-window sampling in one delta,
+    `windowWords: 0`.
+  - images: clamp zero dimensions, convert small GIFs, omit the error message
+    from the fallback compaction, drop the persisted overflow hint.
+  - metrics: decodeMs guard, `formatPercent`, `getBranch()` for reconstruct.
+  - prompt history: filter internal loop-guard nudges.
+  - searsearch: empty results message, prefer an existing CA candidate.
+  - semaphore: allow `max: 0`.
+  - submit intercept: exact `/settings` and `/harness-settings`.
+  - ca: set `applied` only after success.
+  - settings menu: add thinking-loop settings, refuse to overwrite invalid
+    `settings.json`, skip nudges in history.
+  - compaction: payload rewrite, goal objective in turn-prefix summary,
+    truncate oversized previous summary.
+  - subagents: reject `cwd` outside the project, ignore model
+    `confirmProjectAgents: false`, cap output, add `timeoutMs`, kill the
+    descendant process tree on abort.
+  - config: clamp numeric settings, block prototype pollution.
+  - question: pass the abort signal to dialogs.
+  - btw: 120s timeout/abort.
+  - installer: sanitize skill names, preserve existing settings.
+- **Consequences:**
+  - All unit tests and mock-harness scenarios pass.
+  - Image-error recovery now relies on the `agent_before_settle` fallback rather
+    than Pi's overflow detection, so the persisted error message stays clean.
+  - Subagents have a configurable timeout (`harness.subagents.timeoutMs`,
+    default 600000) and kill their descendant process tree on abort.

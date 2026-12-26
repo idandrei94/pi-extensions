@@ -55,9 +55,13 @@ models.
 - **Subagents:** `task` tool with single/parallel/chain modes. A shared FIFO
   semaphore enforces `harness.subagents.maxConcurrency` (default 2); extras
   queue. Agents load from `~/.pi/agent/agents` only by default; project agents
-  require `harness.subagents.allowProjectAgents` and project trust. Subagent
-  children run on `deepseek-v4.1-flash-400k` with thinking high; `implementer`
-  runs thinking off. Recursion depth is 1 (child does not register `task`).
+  require `harness.subagents.allowProjectAgents` and project trust, and the
+  confirmation dialog cannot be disabled by the model. A `cwd` outside the
+  project is rejected. Subagent children run on `deepseek-v4.1-flash-400k` with
+  thinking high; `implementer` runs thinking off. Recursion depth is 1 (child
+  does not register `task`). A child that runs longer than
+  `harness.subagents.timeoutMs` (default 600000) is killed; abort kills the
+  descendant process tree.
 - **Theme:** `themes/forest.json` is a dark green theme centered on `#0f5930`,
   built from the Refactoring UI palette 20 (green, cool-grey, light-blue,
   purple, red, yellow). `settings.json` sets `"theme": "forest"`. Install
@@ -105,11 +109,12 @@ models.
   preprocessing so it sends the same prefix. The system prompt tells the model
   not to load more than 10 images at once.
 - **Goal:** `/goal <objective>`, `/goal`, `pause`, `resume`, `clear`,
-  `complete`; `goal` tool for complete/blocked/status; continuation on
+  `complete`; `goal` tool for complete/blocked/pause/status; continuation on
   `agent_settled`; stall detection; footer status; persisted via `goal-state`
-  custom entries. `/skill:<name>` tokens in the objective resolve user-level
-  (and trusted project) SKILL.md files; their content is injected once at
-  start/resume and once right after compaction.
+  custom entries on state changes (not per assistant message). The goal tool
+  `pause` action aborts the running agent. `/skill:<name>` tokens in the
+  objective resolve user-level (and trusted project) SKILL.md files; their
+  content is injected once at start/resume and once right after compaction.
 - **Loop guard:** while a goal is active, the harness watches the last
   `harness.loopGuard.windowSteps` (default 20) assistant steps. Cheap static
   signals (read-only ratio, repeated read targets, near-duplicate commands,
@@ -185,7 +190,7 @@ Custom harness settings live under `harness` in `settings.json`:
 ```json
 {
   "harness": {
-    "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false },
+    "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false, "timeoutMs": 600000 },
     "images": { "budget": 32, "evictionStepPercent": 25, "maxImagesPerPrompt": 10 },
     "goal": { "maxStalls": 3, "maxObjective": 4000 },
     "compaction": { "methodOrder": ["handoff", "soft"], "maxSummaryTokens": 16384 },
@@ -206,8 +211,10 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (68 tests)
+npm test                 # unit tests (195 tests)
 npm run test:mock        # mock OpenAI server scenarios
+npm run test:mock:review # review-finding regression scenarios
+node tests/mock-open-findings.mjs  # open-finding scenarios (Docker/Linux)
 node tests/mock-btw.mjs  # /btw payload and no-session-mutation checks
 node tests/live-btw.mjs  # live /btw against StrixFold
 node tests/settings-menu.mjs  # /settings menu persistence + reload (RPC fallback)
@@ -220,7 +227,9 @@ tests use `PI_CLI` or the throwaway Pi runtime path
 `%TEMP%\opencode\pi-runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`.
 
 Verified in this workspace:
-- Unit tests: 68/68 pass.
+- Unit tests: 195/195 pass (including the review-finding regression tests).
+- Review-finding mock scenarios: all pass.
+- Open-finding mock scenarios: all pass in a disposable Docker container.
 - Mock core scenarios: provider payload/model/sampling/thinking, optional API
   key, question tool, image eviction (33 -> 25, stays 25), DeepSeek grid resize
   (1600x1600 -> 1302x1302), image-error compaction and fallback, subagent queue

@@ -474,3 +474,48 @@ and the Pi extension API:
   firing runs: samples 242–247 (steps 96–97) and 296–301 (steps 124–128). Both
   were genuine dithering passages. Cooldown 20 samples still allows the second
   to fire (gap 49 samples).
+
+## Review findings and fixes
+
+A code review plus unit and Pi mock-harness regression tests confirmed and
+fixed these findings:
+
+- `goal-state`: `completeGoal` requires evidence; `goalTokenCost` defaults
+  missing fields; `goalFooterText` uses singular "1 round".
+- `goal-skills-core`: frontmatter `name:` matches top-level only; skill block
+  attributes are escaped.
+- `loop-guard-core`: `--rm` is not classified as a write; jaccard is
+  unicode-aware; verdict parsing extracts the first balanced JSON object and
+  parses string confidence; the static threshold is strict `>`.
+- `thinking-loop-core`: `topRepeatedNgram` returns count 0 with no repeats;
+  `appendThinking` samples per `sampleEveryChars` in one delta and handles
+  `windowWords: 0`.
+- `image-grid`: zero/negative dimensions clamp to 1px instead of throwing.
+- `image-paste-core`: a detached registry keeps removed images recoverable
+  after undo.
+- `metrics-calc`: `decodeMs` is 0 when `ttft >= wall`; `formatPercent` drops
+  `.0`.
+- `prompt-history`: internal loop-guard nudges are filtered.
+- `searsearch-core`: empty results return "No results found."; `resolveCaPath`
+  prefers an existing candidate.
+- `semaphore`: allows `max: 0`.
+- `submit-intercept`: exact `/settings` and `/harness-settings` only.
+- `ca`: `applied` is set only after success.
+- `settings-menu`: thinking-loop settings added; invalid `settings.json` is not
+  overwritten; nudges are skipped in live history.
+- `loop-guard`: passes `onPayload`; cooldown only after a verdict;
+  `checkRoundEnd` guards `reviewInFlight`.
+- `compaction`: passes `onPayload`; passes `goalObjective` to the turn-prefix
+  summary; truncates oversized `previousSummary`.
+- `subagents`: rejects `cwd` outside the project; ignores model
+  `confirmProjectAgents: false`; caps output; adds `timeoutMs`; kills the
+  descendant process tree on abort.
+- `config`: clamps numeric settings; blocks prototype pollution.
+- `goal`: rejects `complete` without evidence; tracks the post-compact timer;
+  goal tool pause aborts.
+- `metrics`: `reconstruct` uses `getBranch()`.
+- `question`: passes the abort signal to dialogs.
+- `btw`: 120s timeout/abort.
+- `installer`: sanitizes skill names; preserves existing settings.
+- `images`: small GIFs are converted; the image-error fallback omits the error
+  message and no longer persists the fake overflow hint.

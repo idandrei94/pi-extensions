@@ -20,6 +20,7 @@ export interface HarnessConfig {
     maxConcurrency: number;
     maxParallelTasks: number;
     allowProjectAgents: boolean;
+    timeoutMs: number;
     defaultModel: string;
     defaultThinking: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   };
@@ -88,6 +89,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     maxConcurrency: 2,
     maxParallelTasks: 8,
     allowProjectAgents: false,
+    timeoutMs: 600000,
     defaultModel: "tirith/deepseek-v4.1-flash-400k",
     defaultThinking: "high",
   },
@@ -195,6 +197,12 @@ export function loadConfig(_pi: ExtensionAPI): HarnessConfig {
     1,
     32,
     DEFAULT_CONFIG.subagents.maxConcurrency,
+  );
+  config.subagents.timeoutMs = clampInt(
+    config.subagents.timeoutMs,
+    1000,
+    3600000,
+    DEFAULT_CONFIG.subagents.timeoutMs,
   );
   config.images.budget = clampInt(config.images.budget, 1, 1000, DEFAULT_CONFIG.images.budget);
   config.images.evictionStepPercent = clampInt(

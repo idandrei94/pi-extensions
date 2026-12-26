@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resizeImage } from "@earendil-works/pi-coding-agent";
 import type { HarnessConfig } from "./config.ts";
-import { findImageErrorTrigger, isImageLimitError, withOverflowHint } from "./image-error.ts";
+import { findImageErrorTrigger, isImageLimitError } from "./image-error.ts";
 import {
   clearPendingImageError,
   hasPendingImageError,
@@ -225,7 +225,20 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
       });
       if (!resized) return block;
       if (!resized.wasResized && !needsByteResize && !needsFormatConversion) return block;
-      const entry = { data: resized.data, mimeType: resized.mimeType };
+      let finalResized = resized;
+      if (needsFormatConversion && finalResized.mimeType.toLowerCase().startsWith("image/gif")) {
+        // resizeImage short-circuits small GIFs; shrink one pixel to force a re-encode.
+        const forced = await resizeImage(bytes, block.mimeType, {
+          maxWidth: Math.max(1, target.width - 1),
+          maxHeight: Math.max(1, target.height - 1),
+          maxBytes: config.images.targetBytes,
+          jpegQuality: config.images.jpegQuality,
+        });
+        if (forced && !forced.mimeType.toLowerCase().startsWith("image/gif")) {
+          finalResized = forced;
+        }
+      }
+      const entry = { data: finalResized.data, mimeType: finalResized.mimeType };
       cacheSet(hash, entry);
       return { type: "image", ...entry };
     } catch {
@@ -334,12 +347,8 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
         "warning",
       );
     }
-    return {
-      message: {
-        ...message,
-        errorMessage: withOverflowHint(message.errorMessage),
-      },
-    };
+    // Do not append the fake overflow hint to the persisted error message; the
+    // agent_before_settle fallback handles compaction instead.
   });
 
   // Fallback when Pi's overflow compaction cannot prepare a cut point (for
@@ -361,6 +370,13 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
             "The previous request was rejected for exceeding the image limit; its message was excluded from context. Continue from the remaining conversation.",
           firstKeptEntryId,
           details: { readFiles: [], modifiedFiles: [], method: "image-error-fallback" },
+        },
+        // Omit the error assistant message too so the projection ends on the
+        // compaction summary and the boundary can continue.
+        {
+          type: "context_edit" as const,
+          targetId: trigger.errorAssistantEntryId,
+          replacement: null,
         },
       ],
       continue: true,

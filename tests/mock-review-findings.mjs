@@ -4,6 +4,7 @@
 // Select one scenario: ONLY=menu|settings|loop|subagent|compact|confirm|eviction
 
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PiRpcClient, toolEvents, uiRequests } from "./pi-rpc-client.mjs";
@@ -12,12 +13,22 @@ import { startMockServer, imagePartsInRequest } from "./mock-openai-server.mjs";
 const RED_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAACHSURBVHhe7dAhAQAADITA719681QAcQbJbjuzMdg0gMGmAQw2DWCwaQCDTQMYbBrAYNMABpsGMNg0gMGmAQw2DWCwaQCDTQMYbBrAYNMABpsGMNg0gMGmAQw2DWCwaQCDTQMYbBrAYNMABpsGMNg0gMGmAQw2DWCwaQCDTQMYbBrAYNMABpsHQ4jh0hEeUY0AAAAASUVORK5CYII=";
 
+const isWindows = process.platform === "win32";
 const cli =
   process.env.PI_CLI ||
-  "C:\\Users\\idand\\AppData\\Local\\Temp\\opencode\\pi-runtime\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js";
+  (isWindows
+    ? "C:\\Users\\idand\\AppData\\Local\\Temp\\opencode\\pi-runtime\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"
+    : "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
 const baseAgentDir =
-  process.env.PI_HARNESS_TEST_AGENT_DIR || "C:\\Users\\idand\\AppData\\Local\\Temp\\opencode\\pi-harness-agent";
-const tempRoot = "C:\\Users\\idand\\AppData\\Local\\Temp\\opencode\\pi-harness-review-findings";
+  process.env.PI_HARNESS_TEST_AGENT_DIR ||
+  (isWindows
+    ? "C:\\Users\\idand\\AppData\\Local\\Temp\\opencode\\pi-harness-agent"
+    : path.join(os.tmpdir(), "pi-harness-agent"));
+const tempRoot =
+  process.env.PI_HARNESS_TEST_TEMP_ROOT ||
+  (isWindows
+    ? "C:\\Users\\idand\\AppData\\Local\\Temp\\opencode\\pi-harness-review-findings"
+    : path.join(os.tmpdir(), "pi-harness-review-findings"));
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function merge(a, b) {
