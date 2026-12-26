@@ -20,6 +20,7 @@ import type { HarnessConfig } from "./config.ts";
 import { formatTokens } from "./metrics-calc.ts";
 import { killProcessTree } from "./process-tree.ts";
 import { Semaphore } from "./semaphore.ts";
+import { isAgentFileInsideDir, resolveContainedCwd } from "./subagent-paths.ts";
 import { finishSubagent, registerSubagent, updateSubagent } from "./subagent-registry.ts";
 
 type AgentScope = "user" | "project" | "both";
@@ -123,6 +124,7 @@ function loadAgentsFromDir(dir: string, source: "user" | "project"): AgentConfig
     if (!entry.name.endsWith(".md")) continue;
     if (!entry.isFile() && !entry.isSymbolicLink()) continue;
     const filePath = path.join(dir, entry.name);
+    if (!isAgentFileInsideDir(dir, filePath)) continue;
     let content: string;
     try {
       content = fs.readFileSync(filePath, "utf-8");
@@ -670,35 +672,63 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
       }
 
       const resolveAgent = (name: string, cwd?: string) => {
-        const base = path.resolve(ctx.cwd);
-        const effectiveCwd = path.resolve(ctx.cwd, cwd ?? ".");
-        const rel = path.relative(base, effectiveCwd);
-        if (rel !== "" && (rel.startsWith("..") || path.isAbsolute(rel))) {
+        const contained = resolveContainedCwd(ctx.cwd, cwd);
+        if (!contained.ok) {
           return {
             agent: undefined,
-            available: [],
-            cwd: effectiveCwd,
-            cwdError: `Working directory must stay inside the project: ${cwd}`,
+            available: [] as AgentConfig[],
+            cwd: contained.cwd,
+            cwdError: contained.error,
           };
         }
-        const found = discoverAgents(effectiveCwd, requestedScope, allowProject);
-        return { agent: found.agents.find((a) => a.name === name), available: found.agents, cwd: effectiveCwd };
+        const found = discoverAgents(contained.cwd, requestedScope, allowProject);
+        return {
+          agent: found.agents.find((a) => a.name === name),
+          available: found.agents,
+          cwd: contained.cwd,
+          cwdError: undefined as string | undefined,
+        };
       };
 
-      if (requestedScope !== "user" && ctx.hasUI) {
-        const projectAgents = agents.filter((a) => a.source === "project");
-        if (projectAgents.length > 0) {
-          const sources = projectAgents.map((a) => `- ${a.name}: ${a.filePath}`).join("\n");
-          const ok = await ctx.ui.confirm(
-            "Run project-local agents?",
-            `Sources:\n${sources}\n\nProject agents are repo-controlled. Only continue for trusted repositories.`,
-          );
-          if (!ok) {
-            return {
-              content: [{ type: "text", text: "Canceled: project-local agents not approved." }],
-              details: makeDetails()([]),
-            };
-          }
+      // Pre-resolve every requested agent so the confirm dialog lists exactly
+      // the project agents that can run.
+      const keyFor = (agent: string, cwd?: string) => `${agent}\u0000${cwd ?? ""}`;
+      const requested: Array<{ agent: string; cwd?: string }> = [];
+      if (params.chain) for (const step of params.chain) requested.push({ agent: step.agent, cwd: step.cwd });
+      if (params.tasks) for (const t of params.tasks) requested.push({ agent: t.agent, cwd: t.cwd });
+      if (params.agent) requested.push({ agent: params.agent, cwd: params.cwd });
+      const resolved = new Map<string, ReturnType<typeof resolveAgent>>();
+      for (const r of requested) {
+        const key = keyFor(r.agent, r.cwd);
+        if (!resolved.has(key)) resolved.set(key, resolveAgent(r.agent, r.cwd));
+      }
+      const seenFiles = new Set<string>();
+      const projectAgents = [...resolved.values()]
+        .flatMap((r) => r.available)
+        .filter((a) => a.source === "project" && !seenFiles.has(a.filePath) && seenFiles.add(a.filePath));
+
+      if (requestedScope !== "user" && projectAgents.length > 0) {
+        if (!ctx.hasUI) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Project-local agents require interactive confirmation; refusing in non-interactive mode.",
+              },
+            ],
+            details: makeDetails(true)([]),
+          };
+        }
+        const sources = projectAgents.map((a) => `- ${a.name}: ${a.filePath}`).join("\n");
+        const ok = await ctx.ui.confirm(
+          "Run project-local agents?",
+          `Sources:\n${sources}\n\nProject agents are repo-controlled. Only continue for trusted repositories.`,
+        );
+        if (!ok) {
+          return {
+            content: [{ type: "text", text: "Canceled: project-local agents not approved." }],
+            details: makeDetails()([]),
+          };
         }
       }
 
@@ -712,7 +742,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
             ctx,
             step.agent,
             taskWithContext,
-            resolveAgent(step.agent, step.cwd),
+            resolved.get(keyFor(step.agent, step.cwd))!,
             i + 1,
             signal,
             onUpdate,
@@ -787,7 +817,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
               ctx,
               t.agent,
               t.task,
-              resolveAgent(t.agent, t.cwd),
+              resolved.get(keyFor(t.agent, t.cwd))!,
               undefined,
               signal,
               (partial) => {
@@ -826,7 +856,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           ctx,
           params.agent,
           params.task,
-          resolveAgent(params.agent, params.cwd),
+          resolved.get(keyFor(params.agent, params.cwd))!,
           undefined,
           signal,
           onUpdate,
