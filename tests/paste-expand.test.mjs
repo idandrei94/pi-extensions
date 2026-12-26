@@ -72,7 +72,7 @@ test("does not rewrite literal marker text inside expanded content", () => {
   ]);
   const text = "[paste #1 +1 lines] [paste #2 +1 lines]";
   const result = expandMarkerAt(text, pastes, 2, 2);
-  assert.equal(result.text, "literal [paste #2 +9 lines] text [paste #1 +1 lines]");
+  assert.equal(result.text, "literal [\u200bpaste #2 +9 lines] text [paste #1 +1 lines]");
   assert.deepEqual([...result.pastes], [[1, "two"]]);
 });
 

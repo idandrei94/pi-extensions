@@ -51,7 +51,7 @@ export function expandMarker(
   // inserted content is never rewritten.
   const renumbered = text.replace(PASTE_MARKER_REGEX, (full, idGroup, suffixGroup) => {
     const id = Number.parseInt(idGroup, 10);
-    if (!pastes.has(id) || id <= hit.id) return full;
+    if (id <= hit.id) return full;
     return `[paste #${id - 1}${suffixGroup ?? ""}]`;
   });
 
@@ -68,10 +68,17 @@ export function expandMarker(
   }
   if (targetStart === -1) return null;
 
-  const nextText = renumbered.slice(0, targetStart) + content + renumbered.slice(targetStart + hit.marker.length);
-  const cursorOffset = targetStart + content.length;
-  const before = nextText.slice(0, cursorOffset);
-  const beforeLines = before.split("\n");
+  // Neutralize marker-like text inside the inserted content so a later click
+  // cannot treat it as a real marker.
+  const safeContent = content.replace(/\[paste #/g, "[\u200bpaste #");
+  const nextText = renumbered.slice(0, targetStart) + safeContent + renumbered.slice(targetStart + hit.marker.length);
+  const cursorOffset = targetStart + safeContent.length;
+  const normalizedPrefix = nextText
+    .slice(0, cursorOffset)
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/\t/g, "    ");
+  const beforeLines = normalizedPrefix.split("\n");
   const cursorLine = beforeLines.length - 1;
   const cursorCol = beforeLines[beforeLines.length - 1]!.length;
 

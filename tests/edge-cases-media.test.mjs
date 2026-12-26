@@ -124,7 +124,7 @@ test("E08 expanding content that contains another valid marker keeps it as text"
   const text = "[paste #1 +1 lines] [paste #2 +1 lines]";
   const result = expandMarkerAt(text, pastes, 2, text.indexOf("[paste #2 +1 lines]"));
 
-  assert.equal(result.text, "[paste #1 +1 lines] see [paste #1 +1 lines]");
+  assert.equal(result.text, "[paste #1 +1 lines] see [\u200bpaste #1 +1 lines]");
   assert.deepEqual([...result.pastes], [[1, "one"]]);
   assert.equal(result.pasteCounter, 1);
 });

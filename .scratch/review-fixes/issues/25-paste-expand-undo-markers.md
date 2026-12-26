@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Findings
 
@@ -18,3 +18,8 @@
 - [ ] Undo leaves markers resolvable.
 - [ ] Content with [paste #1 ...] does not re-expand.
 - [ ] Cursor lands correctly with tabs/CRLF.
+
+## Comments
+
+- Undo finding verified as not a bug: Pi's `UndoStack.push` deep-clones the snapshot (`structuredClone`), so the snapshot keeps its own copy of the paste map. Undo restores both text and pastes consistently.
+- Marker-like text inside expanded content is neutralized with a zero-width space so a later click cannot treat it as a real marker.
