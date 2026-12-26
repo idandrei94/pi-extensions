@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Box, Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import type { HarnessConfig } from "./config.ts";
 import type { ImageTransform } from "./images.ts";
+import { frameLines } from "./panel-frame.ts";
 import {
   aggregateUsage,
   cacheHitPercent,
@@ -47,11 +48,7 @@ class AnalyticsPanel implements Component {
   render(width: number): string[] {
     const innerWidth = Math.max(1, width - 2);
     const lines = this.box.render(innerWidth);
-    const border = (text: string) => this.theme.fg("dim", text);
-    const top = border("█".repeat(width));
-    const bottom = border("█".repeat(width));
-    const body = lines.map((line) => border("█") + line + border("█"));
-    return [top, ...body, bottom];
+    return frameLines(lines, width, (text: string) => this.theme.fg("dim", text));
   }
 
   invalidate(): void {

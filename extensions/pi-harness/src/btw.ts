@@ -11,6 +11,7 @@ import {
 } from "./btw-core.ts";
 import type { HarnessConfig } from "./config.ts";
 import type { ImageTransform } from "./images.ts";
+import { frameLines } from "./panel-frame.ts";
 import { rewriteStrixfoldPayload } from "./payload.ts";
 
 const OVERLAY_OPTIONS = {
@@ -63,7 +64,7 @@ export class BtwAnswerView implements Component {
   }
 
   private visibleRows(): number {
-    return Math.max(1, this.maxHeight - BTW_CHROME_LINES);
+    return Math.max(1, this.maxHeight - BTW_CHROME_LINES - 2);
   }
 
   private invalidateCache(): void {
@@ -98,9 +99,10 @@ export class BtwAnswerView implements Component {
   render(width: number): string[] {
     if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
 
-    this.bodyLines = this.markdown.render(Math.max(1, width));
+    const innerWidth = Math.max(1, width - 2);
+    this.bodyLines = this.markdown.render(innerWidth);
     const view = renderBtwView({
-      width,
+      width: innerWidth,
       visibleRows: this.visibleRows(),
       question: this.question,
       bodyLines: this.bodyLines,
@@ -111,7 +113,7 @@ export class BtwAnswerView implements Component {
     });
     this.scrollTop = view.scrollTop;
     this.cachedWidth = width;
-    this.cachedLines = view.lines;
+    this.cachedLines = frameLines(view.lines, width, (text: string) => this.theme.fg("dim", text));
     return this.cachedLines;
   }
 

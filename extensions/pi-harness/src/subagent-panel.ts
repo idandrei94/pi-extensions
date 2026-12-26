@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import type { HarnessConfig } from "./config.ts";
+import { frameLines } from "./panel-frame.ts";
 import {
   activeSubagentCount,
   getSubagent,
@@ -56,10 +57,10 @@ class SubagentPanelComponent implements Component {
     this.cachedLines = undefined;
   }
 
-  private visibleRows(): number {
+  private visibleRows(chromeLines: number): number {
     const rows = this.tui?.terminal?.rows ?? 24;
     const maxHeight = Math.max(6, Math.min(Math.floor(rows * 0.7), rows - 2));
-    return Math.max(1, maxHeight - 4);
+    return Math.max(1, maxHeight - chromeLines - 2);
   }
 
   private currentRecords(): SubagentRecord[] {
@@ -68,10 +69,11 @@ class SubagentPanelComponent implements Component {
 
   render(width: number): string[] {
     if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
-    const lines = this.mode === "detail" ? this.renderDetail(width) : this.renderList(width);
+    const innerWidth = Math.max(1, width - 2);
+    const lines = this.mode === "detail" ? this.renderDetail(innerWidth) : this.renderList(innerWidth);
     this.cachedWidth = width;
-    this.cachedLines = lines;
-    return lines;
+    this.cachedLines = frameLines(lines, width, (text: string) => this.theme.fg("dim", text));
+    return this.cachedLines;
   }
 
   private renderList(width: number): string[] {
@@ -91,7 +93,7 @@ class SubagentPanelComponent implements Component {
       const rows = buildAgentRows(records, { activeOnly: this.activeOnly, now });
       if (this.selected >= rows.length) this.selected = rows.length - 1;
       if (this.selected < 0) this.selected = 0;
-      const visible = this.visibleRows();
+      const visible = this.visibleRows(4);
       const start = Math.max(0, Math.min(this.selected - Math.floor(visible / 2), rows.length - visible));
       const slice = rows.slice(start, start + visible);
       slice.forEach((row, index) => {
@@ -122,7 +124,7 @@ class SubagentPanelComponent implements Component {
       theme.fg("dim", "─".repeat(Math.max(1, width))),
     ];
     const body = buildDetailLines(record);
-    const visible = this.visibleRows();
+    const visible = this.visibleRows(5);
     const maxScroll = Math.max(0, body.length - visible);
     this.scrollTop = Math.max(0, Math.min(this.scrollTop, maxScroll));
     const slice = body.slice(this.scrollTop, this.scrollTop + visible);
