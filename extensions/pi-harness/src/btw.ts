@@ -8,11 +8,13 @@ import {
   extractAnswerText,
   questionPreview,
   renderBtwView,
+  truncateMessages,
 } from "./btw-core.ts";
 import type { HarnessConfig } from "./config.ts";
 import type { ImageTransform } from "./images.ts";
 import { frameLines } from "./panel-frame.ts";
 import { rewriteStrixfoldPayload } from "./payload.ts";
+import { sanitizeLine } from "./terminal-text.ts";
 
 const OVERLAY_OPTIONS = {
   anchor: "center" as const,
@@ -30,7 +32,8 @@ function activeToolDeclarations(pi: ExtensionAPI): Array<{ name: string; descrip
 }
 
 function overlayMaxHeight(rows: number): number {
-  return Math.max(6, Math.min(Math.floor(rows * 0.7), rows - 2));
+  // The view renders at least 9 rows (4 chrome + 4 frame + 1 body).
+  return Math.max(9, Math.min(Math.floor(rows * 0.7), rows - 2));
 }
 
 export class BtwAnswerView implements Component {
@@ -82,6 +85,8 @@ export class BtwAnswerView implements Component {
       })
       .catch(() => {
         this.copied = false;
+        this.invalidateCache();
+        this.tui?.requestRender?.();
       });
   }
 
@@ -150,30 +155,38 @@ export class BtwAnswerView implements Component {
 }
 
 export function registerBtw(pi: ExtensionAPI, config: HarnessConfig, images?: ImageTransform) {
+  let inFlight = false;
   pi.registerCommand("btw", {
     description: "Ask a side question about the conversation without adding it to the session",
     handler: async (args, ctx) => {
-      const isTui = ctx.mode === "tui" && ctx.hasUI;
-
-      let question = args.trim();
-      if (!question) {
-        if (!ctx.hasUI) {
-          ctx.ui.notify("Usage: /btw <question>", "warning");
-          return;
-        }
-        const input = await ctx.ui.input("/btw", "Ask anything");
-        question = (input ?? "").trim();
-      }
-      if (!question) return;
-
-      const model = ctx.model;
-      if (!model || !ctx.modelRegistry?.complete) {
-        ctx.ui.notify("No model available for /btw.", "error");
+      if (inFlight) {
+        ctx.ui.notify("/btw is already running.", "info");
         return;
       }
-
-      ctx.ui.setStatus("btw", "⋯ /btw");
+      inFlight = true;
       try {
+        const isTui = ctx.mode === "tui" && ctx.hasUI;
+        if (ctx.hasUI) ctx.ui.setWidget("btw-answer", undefined);
+
+        let question = args.trim();
+        if (!question) {
+          if (!ctx.hasUI) {
+            ctx.ui.notify("Usage: /btw <question>", "warning");
+            return;
+          }
+          const input = await ctx.ui.input("/btw", "Ask anything");
+          question = (input ?? "").trim();
+        }
+        if (!question) return;
+
+        const model = ctx.model;
+        if (!model || !ctx.modelRegistry?.complete) {
+          ctx.ui.notify("No model available for /btw.", "error");
+          return;
+        }
+
+        ctx.ui.setStatus("btw", "⋯ /btw");
+        try {
         const projection = ctx.sessionManager.buildSessionProjection();
         // Apply the same image eviction and grid preprocessing the agent loop
         // applies in its `context` hook, so /btw sends the same prefix and stays
@@ -181,7 +194,7 @@ export function registerBtw(pi: ExtensionAPI, config: HarnessConfig, images?: Im
         // the session's stored messages.
         const messages = structuredClone(projection.messages);
         if (images) await images.transform(messages);
-        const llmMessages = convertToLlm(messages);
+        const llmMessages = truncateMessages(convertToLlm(messages), 400_000);
         const context = buildBtwContext({
           messages: llmMessages,
           systemPrompt: ctx.getSystemPrompt(),
@@ -229,17 +242,21 @@ export function registerBtw(pi: ExtensionAPI, config: HarnessConfig, images?: Im
           );
         } else if (ctx.hasUI) {
           // RPC mode: custom() returns undefined, so show the answer as a widget instead.
-          ctx.ui.setWidget("btw-answer", [`/btw ${questionPreview(question)}`, "", ...answer.split("\n")], {
-            placement: "aboveEditor",
-          });
+          ctx.ui.setWidget(
+            "btw-answer",
+            [`/btw ${questionPreview(question)}`, "", ...answer.split("\n").map(sanitizeLine)],
+            { placement: "aboveEditor" },
+          );
           ctx.ui.notify("/btw answer shown above editor.", "info");
         } else {
-          ctx.ui.notify(answer, "info");
+          ctx.ui.notify(sanitizeLine(answer), "info");
         }
-      } catch (error) {
-        ctx.ui.notify(`/btw failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+        } catch (error) {
+          ctx.ui.notify(`/btw failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+        }
       } finally {
         ctx.ui.setStatus("btw", undefined);
+        inFlight = false;
       }
     },
   });

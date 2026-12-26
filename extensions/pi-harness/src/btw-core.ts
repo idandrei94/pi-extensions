@@ -45,6 +45,20 @@ export function buildBtwUserMessage(question: string, now: number = Date.now()):
   };
 }
 
+/** Keep the most recent messages within a character budget (always at least one). */
+export function truncateMessages(messages: any[], maxChars: number): any[] {
+  let total = 0;
+  const kept: any[] = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    const size = JSON.stringify(msg?.content ?? "").length;
+    if (kept.length > 0 && total + size > maxChars) break;
+    total += size;
+    kept.push(msg);
+  }
+  return kept.reverse();
+}
+
 /**
  * Build the request context the way Pi's agent does: a projection that already
  * starts with a system message (compaction checkpoint or section patch) carries
