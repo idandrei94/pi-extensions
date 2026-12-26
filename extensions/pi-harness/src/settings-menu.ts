@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { DEFAULT_CONFIG, type HarnessConfig } from "./config.ts";
 import { sanitizeLine } from "./terminal-text.ts";
+import { getPath, maskApiKey, setPath } from "./settings-core.ts";
 import { addPendingImage, pendingImageIds, pendingPreviewLines, readClipboardImage, syncPendingImages, tokenFor } from "./image-paste.ts";
 import { expandMarkerAt } from "./paste-expand.ts";
 import { addHistoryEntry, extractHistoryFromSession, isInternalNudge, loadHistory, saveHistory, setHistoryAgentDir } from "./prompt-history.ts";
@@ -639,15 +640,25 @@ function settingsFilePath(): string {
   return path.join(getAgentDir(), "settings.json");
 }
 
-function readSettingsFile(): Record<string, any> {
+function readSettingsFileResult(): { settings: Record<string, any>; error?: string } {
   try {
     const file = settingsFilePath();
-    if (!fs.existsSync(file)) return {};
+    if (!fs.existsSync(file)) return { settings: {} };
     const parsed = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { settings: {}, error: "settings.json is not a JSON object." };
+    }
+    return { settings: parsed };
+  } catch (error) {
+    return {
+      settings: {},
+      error: `settings.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
+}
+
+function readSettingsFile(): Record<string, any> {
+  return readSettingsFileResult().settings;
 }
 
 function writeSettingsFile(settings: Record<string, any>): boolean {
@@ -663,30 +674,14 @@ function writeSettingsFile(settings: Record<string, any>): boolean {
       return false;
     }
   }
-  fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
-  return true;
-}
-
-function getPath(obj: any, dotted: string): any {
-  let current = obj;
-  for (const part of dotted.split(".")) {
-    if (current === undefined || current === null || typeof current !== "object") return undefined;
-    current = current[part];
+  try {
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(settings, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmp, file);
+    return true;
+  } catch {
+    return false;
   }
-  return current;
-}
-
-function setPath(obj: any, dotted: string, value: any): void {
-  const parts = dotted.split(".");
-  let current = obj;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const part = parts[i];
-    if (current[part] === undefined || current[part] === null || typeof current[part] !== "object") {
-      current[part] = {};
-    }
-    current = current[part];
-  }
-  current[parts[parts.length - 1]] = value;
 }
 
 function formatValue(value: any, def: SettingDef): string {
@@ -745,6 +740,7 @@ function currentValueFor(settings: Record<string, any>, def: SettingDef): string
 }
 
 function displayValueFor(settings: Record<string, any>, def: SettingDef): string {
+  if (def.id === "harness.provider.apiKey") return maskApiKey(currentValueFor(settings, def));
   return sanitizeLine(currentValueFor(settings, def));
 }
 
@@ -802,18 +798,21 @@ class TextInputSubmenu extends Container {
 
 class HarnessSettingsComponent extends Container {
   private readonly settingsList: SettingsList;
-  private readonly settings: Record<string, any>;
+  private settings: Record<string, any>;
   private readonly onClose: (result: { changed: boolean; action: "close" | "builtin" }) => void;
+  private readonly onError: (message: string) => void;
   private changed = false;
 
   constructor(
     settings: Record<string, any>,
     theme: any,
     onClose: (result: { changed: boolean; action: "close" | "builtin" }) => void,
+    onError: (message: string) => void = () => {},
   ) {
     super();
     this.settings = settings;
     this.onClose = onClose;
+    this.onError = onError;
 
     const items: SettingItem[] = SETTING_DEFS.map((def) => {
       const currentValue = displayValueFor(settings, def);
@@ -909,9 +908,17 @@ class HarnessSettingsComponent extends Container {
     const error = validateValue(def, newValue);
     if (error) return;
     const parsed = parseValue(def, newValue);
-    setPath(this.settings, def.id, parsed);
-    if (writeSettingsFile(this.settings)) {
+    // Re-read and merge the single change so concurrent Pi writes are not lost.
+    const fresh = readSettingsFile();
+    if (!setPath(fresh, def.id, parsed)) {
+      this.onError(`Cannot set ${def.id}: an intermediate value is not an object.`);
+      return;
+    }
+    if (writeSettingsFile(fresh)) {
+      this.settings = fresh;
       this.changed = true;
+    } else {
+      this.onError("settings.json could not be written; change was not saved.");
     }
   }
 }
@@ -1127,15 +1134,22 @@ class HarnessEditor extends CustomEditor {
 async function openHarnessSettingsTui(
   ctx: any,
 ): Promise<{ changed: boolean; action: "close" | "builtin" } | null> {
-  const settings = readSettingsFile();
+  const { settings, error } = readSettingsFileResult();
+  if (error) ctx.ui.notify(error, "warning");
   return await ctx.ui.custom(
     (_tui: any, theme: any, _kb: any, done: (result: any) => void) =>
-      new HarnessSettingsComponent(settings, theme, (result) => done(result)),
+      new HarnessSettingsComponent(
+        settings,
+        theme,
+        (result) => done(result),
+        (message) => ctx.ui.notify(message, "error"),
+      ),
   );
 }
 
 async function openHarnessSettingsRpc(pi: ExtensionAPI, ctx: any): Promise<void> {
-  const settings = readSettingsFile();
+  const { settings, error: readError } = readSettingsFileResult();
+  if (readError) ctx.ui.notify(readError, "warning");
   let changed = false;
   const categories = Array.from(new Set(SETTING_DEFS.map((def) => def.category)));
   while (true) {
@@ -1261,6 +1275,10 @@ export function registerSettingsMenu(pi: ExtensionAPI, _config: HarnessConfig) {
   });
 
   const openMenu = async (ctx: any) => {
+    if (typeof ctx.isIdle === "function" && !ctx.isIdle()) {
+      ctx.ui.notify("Wait for the current response to finish before changing settings.", "warning");
+      return;
+    }
     if (ctx.mode === "tui" && ctx.hasUI) {
       const result = await openHarnessSettingsTui(ctx);
       if (!result) return;
