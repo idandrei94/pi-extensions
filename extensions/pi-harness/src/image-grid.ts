@@ -130,15 +130,19 @@ function safeResize(
   return solved;
 }
 
-function resizeOnce(width: number, height: number, opts: ResolvedGridOptions): GridResize {
-  let scaledWidth = width;
-  let scaledHeight = height;
-  const pixels = scaledWidth * scaledHeight;
-  if (pixels < opts.minPixels && pixels > 0) {
-    const scale = Math.sqrt(opts.minPixels / pixels);
-    scaledWidth = Math.trunc(scaledWidth * scale);
-    scaledHeight = Math.trunc(scaledHeight * scale);
+function applyMinPixels(width: number, height: number, minPixels: number): { width: number; height: number } {
+  const pixels = width * height;
+  if (pixels > 0 && pixels < minPixels) {
+    const scale = Math.sqrt(minPixels / pixels);
+    return { width: Math.trunc(width * scale), height: Math.trunc(height * scale) };
   }
+  return { width, height };
+}
+
+function resizeOnce(width: number, height: number, opts: ResolvedGridOptions): GridResize {
+  const floored = applyMinPixels(width, height, opts.minPixels);
+  const scaledWidth = floored.width;
+  const scaledHeight = floored.height;
   const paddedWidth = paddedDimension(scaledWidth, opts);
   const paddedHeight = paddedDimension(scaledHeight, opts);
   return safeResize(scaledHeight, scaledWidth, paddedHeight, paddedWidth, opts);
@@ -171,7 +175,8 @@ export function deepSeekRequestImageDimensions(
   // Corrupt or zero-sized images are clamped to 1px so preprocessing never throws.
   const sourceWidth = Math.max(1, Math.round(width));
   const sourceHeight = Math.max(1, Math.round(height));
-  const sourceTokens = imageGridTokens(sourceWidth, sourceHeight, opts);
+  const floored = applyMinPixels(sourceWidth, sourceHeight, opts.minPixels);
+  const sourceTokens = imageGridTokens(floored.width, floored.height, opts);
   if (sourceTokens <= opts.maxTokens) {
     return { width: sourceWidth, height: sourceHeight, tokens: sourceTokens, resized: false };
   }

@@ -48,7 +48,7 @@ test("E02 tiny images keep source dimensions and grid math never drops below one
   const r = deepSeekRequestImageDimensions(1, 1);
   assert.equal(r.resized, false);
   assert.deepEqual([r.width, r.height], [1, 1]);
-  assert.equal(r.tokens, imageGridTokens(1, 1));
+  assert.equal(r.tokens, deepSeekImageTokens(1, 1));
   assert.equal(imageGridTokens(1, 1), 4);
   assert.equal(gridTokens(1, 1), 4);
 

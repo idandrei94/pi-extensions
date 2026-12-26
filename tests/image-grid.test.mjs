@@ -22,7 +22,7 @@ test("small images keep source dimensions and are never enlarged", () => {
   const result = deepSeekRequestImageDimensions(100, 100);
   assert.equal(result.resized, false);
   assert.deepEqual([result.width, result.height], [100, 100]);
-  assert.equal(result.tokens, imageGridTokens(100, 100));
+  assert.equal(result.tokens, deepSeekImageTokens(100, 100));
 });
 
 test("large images are resized to fit the 1024-token cap", () => {

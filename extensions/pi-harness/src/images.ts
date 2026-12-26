@@ -10,6 +10,7 @@ import {
   wasImageErrorCompactionCompleted,
 } from "./image-error-state.ts";
 import { deepSeekRequestImageDimensions } from "./image-grid.ts";
+import { getImageDimensions } from "./image-dimensions.ts";
 import { firstKeptAfterError } from "./compaction-cut.ts";
 
 interface ImageBlock {
@@ -68,69 +69,6 @@ function replaceWithPlaceholder(messages: any[], location: ImageLocation, budget
   };
 }
 
-function getImageDimensions(bytes: Buffer, mimeType: string): { width: number; height: number } | undefined {
-  const mime = mimeType.toLowerCase().split(";")[0].trim();
-  try {
-    if (mime === "image/png") {
-      if (bytes.length >= 24 && bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a") {
-        return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-      }
-    } else if (mime === "image/gif") {
-      if (bytes.length >= 10 && bytes.subarray(0, 3).toString("ascii") === "GIF") {
-        return { width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
-      }
-    } else if (mime === "image/jpeg" || mime === "image/jpg") {
-      let offset = 2;
-      while (offset + 9 < bytes.length) {
-        if (bytes[offset] !== 0xff) {
-          offset++;
-          continue;
-        }
-        let marker = bytes[offset + 1];
-        while (marker === 0xff) {
-          offset++;
-          marker = bytes[offset + 1];
-        }
-        if (marker === 0xd8 || marker === 0xd9) {
-          offset += 2;
-          continue;
-        }
-        const length = bytes.readUInt16BE(offset + 2);
-        if (
-          (marker >= 0xc0 && marker <= 0xc3) ||
-          (marker >= 0xc5 && marker <= 0xc7) ||
-          (marker >= 0xc9 && marker <= 0xcb) ||
-          (marker >= 0xcd && marker <= 0xcf)
-        ) {
-          return { width: bytes.readUInt16BE(offset + 7), height: bytes.readUInt16BE(offset + 5) };
-        }
-        offset += 2 + length;
-      }
-    } else if (mime === "image/webp") {
-      if (bytes.length >= 30 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP") {
-        const chunk = bytes.subarray(12, 16).toString("ascii");
-        if (chunk === "VP8X") {
-          const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
-          const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
-          return { width, height };
-        }
-        if (chunk === "VP8 ") {
-          return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
-        }
-        if (chunk === "VP8L" && bytes.length >= 25) {
-          const bits = bytes.readUInt32LE(21);
-          const width = (bits & 0x3fff) + 1;
-          const height = ((bits >> 14) & 0x3fff) + 1;
-          return { width, height };
-        }
-      }
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
 function base64Bytes(data: string): number {
   return Math.floor((data.length * 3) / 4);
 }
@@ -147,6 +85,8 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
   const evictedKeys = new Set<string>();
   const resizeCache = new Map<string, ResizeCacheEntry>();
   const cacheLimit = Math.max(1, config.images.resizeCacheSize);
+  const maxCacheBytes = 32 * 1024 * 1024;
+  let cacheBytes = 0;
 
   const cacheGet = (hash: string): ResizeCacheEntry | undefined => {
     const entry = resizeCache.get(hash);
@@ -157,12 +97,24 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
   };
 
   const cacheSet = (hash: string, entry: ResizeCacheEntry) => {
+    const existing = resizeCache.get(hash);
+    if (existing) {
+      cacheBytes -= base64Bytes(existing.data);
+    }
     resizeCache.set(hash, entry);
-    while (resizeCache.size > cacheLimit) {
+    cacheBytes += base64Bytes(entry.data);
+    while (resizeCache.size > cacheLimit || cacheBytes > maxCacheBytes) {
       const oldest = resizeCache.keys().next().value;
       if (oldest === undefined) break;
+      const old = resizeCache.get(oldest);
       resizeCache.delete(oldest);
+      if (old) cacheBytes -= base64Bytes(old.data);
     }
+  };
+
+  const clearCache = () => {
+    resizeCache.clear();
+    cacheBytes = 0;
   };
 
   const preprocessImage = async (block: ImageBlock, hash: string): Promise<ImageBlock> => {
@@ -260,17 +212,20 @@ export function registerImages(pi: ExtensionAPI, config: HarnessConfig): ImageTr
 
   pi.on("session_start", async () => {
     evictedKeys.clear();
+    clearCache();
     clearPendingImageError();
   });
 
   pi.on("session_compact", async (event) => {
     evictedKeys.clear();
+    clearCache();
     const method = (event.compactionEntry as any)?.details?.method;
     if (typeof method === "string" && method.startsWith("image-error")) clearPendingImageError();
   });
 
   pi.on("session_tree", async () => {
     evictedKeys.clear();
+    clearCache();
     clearPendingImageError();
   });
 
