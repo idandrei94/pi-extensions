@@ -6,6 +6,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { HarnessConfig } from "./config.ts";
 import { findImageErrorTrigger } from "./image-error.ts";
+import { planImageErrorCut } from "./compaction-cut.ts";
+import { dropMiddleParts } from "./compaction-fit.ts";
 import { rewriteStrixfoldPayload } from "./payload.ts";
 import { markImageErrorCompactionCompleted, markImageErrorCompactionStarted } from "./image-error-state.ts";
 
@@ -128,7 +130,7 @@ function contentTextWithImages(content: unknown, maxChars: number): string {
 
 function serializeLlmMessage(msg: any, maxToolChars: number): string {
   if (msg.role === "user") {
-    const content = contentTextWithImages(msg.content, Number.MAX_SAFE_INTEGER);
+    const content = contentTextWithImages(msg.content, 8000);
     return content ? `[User]: ${content}` : "";
   }
   if (msg.role === "assistant") {
@@ -185,12 +187,8 @@ function fitConversationForSummary(
     totalTokens = parts.reduce((sum, part) => sum + estimateTokens(part), 0);
   }
 
-  let omitted = 0;
-  while (totalTokens > inputBudget && parts.length > 1) {
-    const removed = parts.shift()!;
-    totalTokens -= estimateTokens(removed);
-    omitted++;
-  }
+  const { parts: keptParts, omitted } = dropMiddleParts(parts, inputBudget, estimateTokens);
+  parts = keptParts;
 
   let text = parts.join("\n\n");
   if (omitted > 0) text = `[... ${omitted} earlier messages omitted ...]\n\n${text}`;
@@ -395,8 +393,11 @@ export function registerCompaction(pi: ExtensionAPI, config: HarnessConfig) {
 
     if (trigger) {
       markImageErrorCompactionStarted();
-      const nextEntry = branchEntries[trigger.triggerIndex + 1];
-      firstKeptEntryId = nextEntry?.id ?? trigger.errorAssistantEntryId ?? firstKeptEntryId;
+      const plan = planImageErrorCut(branchEntries, preparation.firstKeptEntryId, trigger);
+      firstKeptEntryId = plan.firstKeptEntryId;
+      if (plan.droppedMessages.length > 0) {
+        messagesToSummarize = [...messagesToSummarize, ...plan.droppedMessages];
+      }
       messagesToSummarize = messagesToSummarize.filter((m) => !sameMessage(m, trigger.triggerMessage));
       turnPrefixMessages = turnPrefixMessages.filter((m) => !sameMessage(m, trigger.triggerMessage));
     }
@@ -499,6 +500,19 @@ export function registerCompaction(pi: ExtensionAPI, config: HarnessConfig) {
       }
     }
 
+    if (trigger) {
+      const summary = previousSummary
+        ? `${previousSummary}\n\nNote: the previous request was rejected for exceeding the image limit; its message was excluded from context.`
+        : "The previous request was rejected for exceeding the image limit; its message was excluded from context. No earlier conversation remains to summarize.";
+      return {
+        compaction: {
+          summary: summary + formatFileOperations(readFiles, modifiedFiles),
+          firstKeptEntryId,
+          tokensBefore: preparation.tokensBefore,
+          details: { readFiles, modifiedFiles, method: "image-error-fallback" },
+        },
+      };
+    }
     if (lastError && ctx.hasUI) {
       ctx.ui.notify(`Custom compaction failed (${lastError.message}); falling back to Pi's default compaction.`, "warning");
     }
