@@ -304,9 +304,9 @@ Verified in this workspace:
 
 ## Review backlog
 
-A full review of the bundle (all 20 commits since `4131577`) was tracked as 35
-tickets under `.scratch/review-fixes/issues/`. All 35 tickets are implemented
+A full review of the bundle (all 20 commits since `4131577`) was tracked as 36
+tickets under `.scratch/review-fixes/issues/`. All 36 tickets are implemented
 and closed. The review covered all 41 source files and added four edge-case
-test files (`tests/edge-cases-*.test.mjs`, 61 tests). Unit tests: 376 pass, 0
+test files (`tests/edge-cases-*.test.mjs`, 61 tests). Unit tests: 378 pass, 0
 fail, 0 skipped. All 8 mock Pi integration suites pass. See `docs/FINDINGS.md`
 and ADR-031/ADR-032 in `docs/DECISIONS.md`.
