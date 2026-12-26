@@ -28,6 +28,10 @@ export function tokenFor(id: number): string {
   return `[Image #${id}]`;
 }
 
+function hasToken(text: string, id: number): boolean {
+  return new RegExp(`\\[Image #${id}\\](?!\\d)`).test(text);
+}
+
 export function pendingImageIds(): number[] {
   return [...pending.keys()];
 }
@@ -39,13 +43,13 @@ export function clearPendingImages(): void {
 
 export function syncPendingImages(text: string): void {
   for (const id of [...pending.keys()]) {
-    if (!text.includes(tokenFor(id))) {
+    if (!hasToken(text, id)) {
       detached.set(id, pending.get(id)!);
       pending.delete(id);
     }
   }
   for (const id of [...detached.keys()]) {
-    if (text.includes(tokenFor(id))) {
+    if (hasToken(text, id)) {
       pending.set(id, detached.get(id)!);
       detached.delete(id);
     }
@@ -54,7 +58,12 @@ export function syncPendingImages(text: string): void {
 
 export function pendingPreviewLines(): string[] {
   const lines: string[] = [];
-  for (const image of pending.values()) lines.push(...image.preview);
+  let first = true;
+  for (const image of pending.values()) {
+    if (!first) lines.push("");
+    first = false;
+    lines.push(...image.preview);
+  }
   return lines;
 }
 
@@ -64,12 +73,19 @@ export function extractImagesFromText(text: string): {
 } {
   const images: { type: "image"; data: string; mimeType: string }[] = [];
   let out = text;
-  for (const id of [...pending.keys(), ...detached.keys()].sort((a, b) => a - b)) {
-    const token = tokenFor(id);
-    if (!out.includes(token)) continue;
+  const seen = new Set<number>();
+  const orderedIds: number[] = [];
+  for (const match of text.matchAll(/\[Image #(\d+)\]/g)) {
+    const id = Number.parseInt(match[1]!, 10);
+    if (seen.has(id)) continue;
+    if (!pending.has(id) && !detached.has(id)) continue;
+    seen.add(id);
+    orderedIds.push(id);
+  }
+  for (const id of orderedIds) {
     const image = pending.get(id) ?? detached.get(id)!;
     images.push({ type: "image", data: image.data, mimeType: image.mimeType });
-    out = out.split(token).join("");
+    out = out.split(tokenFor(id)).join("");
   }
   return { text: out.trim(), images };
 }

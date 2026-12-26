@@ -52,7 +52,12 @@ export async function readClipboardImage(): Promise<{
     if (mime === "image/bmp") return null;
     return { data: Buffer.from(bytes).toString("base64"), mimeType: mime, width: 0, height: 0, preview: [] };
   }
-  const img = photon.PhotonImage.new_from_byteslice(bytes);
+  let img: any;
+  try {
+    img = photon.PhotonImage.new_from_byteslice(bytes);
+  } catch {
+    return null;
+  }
   try {
     const width = img.get_width();
     const height = img.get_height();
@@ -75,7 +80,10 @@ export function registerImagePaste(pi: ExtensionAPI): void {
   pi.on("input", async (event, ctx) => {
     if (!event.text) return { action: "continue" };
     const { text, images } = extractImagesFromText(event.text);
-    if (images.length === 0) return { action: "continue" };
+    if (images.length === 0) {
+      if (ctx.hasUI && pendingImageIds().length === 0) ctx.ui.setWidget("image-preview", undefined);
+      return { action: "continue" };
+    }
     if (ctx.hasUI) ctx.ui.setWidget("image-preview", undefined);
     clearPendingImages();
     return { action: "transform", text, images: [...(event.images ?? []), ...images] };

@@ -34,11 +34,11 @@ test("syncPendingImages drops images whose token left the text", () => {
   clearPendingImages();
 });
 
-test("pendingPreviewLines concatenates previews", () => {
+test("pendingPreviewLines separates previews with a blank line", () => {
   clearPendingImages();
   addPendingImage({ data: "AAAA", mimeType: "image/png", width: 10, height: 10, preview: ["a", "b"] });
   addPendingImage({ data: "BBBB", mimeType: "image/png", width: 10, height: 10, preview: ["c"] });
-  assert.deepEqual(pendingPreviewLines(), ["a", "b", "c"]);
+  assert.deepEqual(pendingPreviewLines(), ["a", "b", "", "c"]);
   clearPendingImages();
 });
 
