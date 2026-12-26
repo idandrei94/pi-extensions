@@ -26,7 +26,7 @@
       "id": "tirith",
       "baseUrl": "https://minastirith.danslab.home.net:12346/v1",
       "wireModelId": "ds41-flash",
-      "apiKey": "!printf \"%s\" \"${TIRITH_API_KEY:-N/A}\"",
+      "apiKey": "N/A",
       "mainModelId": "deepseek-v4.1-flash",
       "subagentModelId": "deepseek-v4.1-flash-400k",
       "mainContextWindow": 1046510,

@@ -36,8 +36,10 @@ test("env overrides respect the same clamps as settings", () => {
   assert.equal(config.goal.maxStalls, 100);
 });
 
-test("default API key is the env template, not a literal N/A", () => {
-  assert.equal(DEFAULT_CONFIG.provider.apiKey, "$TIRITH_API_KEY");
+test("default API key is the N/A sentinel and TIRITH_API_KEY overrides it", () => {
+  assert.equal(DEFAULT_CONFIG.provider.apiKey, "N/A");
+  const config = normalizeConfig(DEFAULT_CONFIG, {}, { TIRITH_API_KEY: "secret" });
+  assert.equal(config.provider.apiKey, "secret");
 });
 
 test("model ids derive from the configured provider id", () => {

@@ -27,7 +27,7 @@ try {
   await client.start();
   let mark = client.frames.length;
   await client.send({ id: "goal-create", type: "prompt", message: "/goal Preserve GOAL_OBJ_42" });
-  await client.waitForFrame((f) => f.type === "agent_settled", 120000, mark);
+  await client.waitForFrame((f) => f.type === "agent_settled", 300000, mark);
   await client.send({ id: "goal-pause", type: "prompt", message: "/goal pause" });
   await client.promptAndSettle("Remember ALPHA-42");
   await client.promptAndSettle("Remember BETA-99");

@@ -261,10 +261,13 @@ Facts verified while implementing and testing `extensions/pi-harness`:
   `thinking: { type: "enabled" }` + `reasoning_effort: "high"` for thinking on
   and `thinking: { type: "disabled" }` for thinking off. Pi replays
   `reasoning_content` from thinking blocks on subsequent requests.
-- **Optional API key:** `apiKey: '!printf "%s" "${TIRITH_API_KEY:-N/A}"'`
-  resolves through Git Bash on Windows. When `TIRITH_API_KEY` is set, Pi sends
-  `Authorization: Bearer <key>`; when unset it sends `Bearer N/A`. StrixFold
-  accepts both `Bearer N/A` and no Authorization header (verified with curl).
+- **API key:** not required today; StrixFold accepts requests without auth.
+  The `apiKey` field is kept for future use. It defaults to the sentinel `N/A`
+  so Pi registers the provider and sends `Bearer N/A` (accepted by the server).
+  When `TIRITH_API_KEY` (or `PI_HARNESS_API_KEY`) is set, the env override
+  replaces the sentinel and Pi sends `Authorization: Bearer <key>`. Verified:
+  with `TIRITH_API_KEY` unset the provider registers and live requests work;
+  with it set the header carries the key.
 - **CA trust:** Node 24 exposes `tls.setDefaultCACertificates()` and
   `tls.getCACertificates("default")`. Calling `setDefaultCACertificates([...default,
   mkcertRootCA])` at extension load makes Pi's provider requests and Node HTTPS
@@ -581,7 +584,9 @@ new edge-case files: 278 tests, 271 pass, 7 skipped.
 All 36 tickets under `.scratch/review-fixes/issues/` are implemented and closed.
 Unit tests: 378 pass, 0 fail, 0 skipped. Pi integration tests all pass:
 `mock-core`, `mock-advanced`, `mock-goal-skills`, `mock-review-findings`,
-`mock-agents`, `mock-jobs`, `mock-btw`, `settings-menu`.
+`mock-agents`, `mock-jobs`, `mock-btw`, `settings-menu`. Live StrixFold tests
+all pass: `live-smoke`, `live-image-error`, `live-implementer`,
+`live-compaction`, `live-goal-skills`, `live-btw`.
 
 ### Gotchas & key learnings
 

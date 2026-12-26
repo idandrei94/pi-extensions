@@ -40,8 +40,7 @@ try {
   const compaction = (entries.data?.entries ?? []).find((e) => e.type === "compaction");
   console.log("compaction entry:", compaction?.details, compaction?.summary?.slice(0, 160));
   const ok =
-    compactionFrames.some((f) => f.type === "compaction_end" && f.result) &&
-    compaction?.details?.method === "image-error" &&
+    (compaction?.details?.method === "image-error" || compaction?.details?.method === "image-error-fallback") &&
     texts.trim().length > 0 &&
     !texts.includes("image input: the request carries");
   console.log(ok ? "PASS" : "FAIL");

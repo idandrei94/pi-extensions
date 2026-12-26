@@ -7,7 +7,7 @@ description: StrixFold endpoint facts, wire model id, sampling, thinking, image 
 - Provider id: `tirith` (OpenAI-compatible `openai-completions`).
 - Base URL: `https://minastirith.danslab.home.net:12346/v1`.
 - Wire model id: `ds41-flash`. Local catalog ids are `deepseek-v4.1-flash` (1M context) and `deepseek-v4.1-flash-400k` (400k context, subagents); the provider extension rewrites the wire model id.
-- API key: optional. `TIRITH_API_KEY` is sent as `Authorization: Bearer <key>` when set; when unset the server accepts the sentinel `N/A`.
+- API key: not required. The server accepts requests without auth. `TIRITH_API_KEY` is supported for future use; when set it is sent as `Authorization: Bearer <key>`.
 - Sampling: tool turns use `temperature: 0.6` and `top_k: 40`; the server supplies a fresh seed.
 - Thinking: on at `high` for the main model and subagents; `implementer` runs with thinking off. Keep the thinking level stable during a session.
 - Prompt cache: exact-prefix match at 2048-token boundaries. Keep the system prompt, tool set, and thinking effort stable; put changing text in the newest user message; trim history rarely and deeply.

@@ -17,7 +17,7 @@ models.
 | Path | What it is |
 | --- | --- |
 | `extensions/pi-harness/` | One Pi extension package with feature modules. |
-| `extensions/pi-harness/src/provider.ts` | `tirith` provider, wire model id `ds41-flash`, sampling, thinking, optional API key. |
+| `extensions/pi-harness/src/provider.ts` | `tirith` provider, wire model id `ds41-flash`, sampling, thinking. No API key required; optional `TIRITH_API_KEY` is kept for future auth. |
 | `extensions/pi-harness/src/searsearch.ts` | `searsearch` tool backed by self-hosted SearXNG; curl first, Node HTTPS fallback with our CA. |
 | `extensions/pi-harness/src/subagents.ts` | `task` tool, semaphore queue (default max 2), single/parallel/chain, user-level agents only. |
 | `extensions/pi-harness/src/subagent-registry.ts` | In-memory registry of subagent runs (status, usage, messages, abort handle, bounded history). |
@@ -100,7 +100,8 @@ models.
   message is excluded from compaction and from the retried context.
 - **Provider:** only `tirith` (OpenAI-compatible StrixFold). Wire model id is
   rewritten to `ds41-flash`; tool turns sample `temperature 0.6`, `top_k 40`;
-  thinking high/off; optional `TIRITH_API_KEY` (unset sends sentinel `N/A`).
+  thinking high/off. No API key is required; optional `TIRITH_API_KEY` is
+  supported if auth is added later.
 - **Prompt history:** up/down arrows browse previous prompts, including slash
   commands and `!` bash commands. History persists across sessions in
   `~/.pi/agent/prompt-history.json` (last 100 unique entries, newest first) and
@@ -226,11 +227,11 @@ Custom harness settings live under `harness` in `settings.json`:
 ```
 
 Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
-`PI_HARNESS_WIRE_MODEL_ID`, `PI_HARNESS_API_KEY`,
+`PI_HARNESS_WIRE_MODEL_ID`, `PI_HARNESS_API_KEY` (optional, not needed today),
 `PI_HARNESS_SUBAGENTS_MAX_CONCURRENCY`, `PI_HARNESS_IMAGE_BUDGET`,
 `PI_HARNESS_IMAGE_EVICTION_STEP`, `PI_HARNESS_MAX_IMAGES_PER_PROMPT`,
 `PI_HARNESS_GOAL_MAX_STALLS`, `SEARXNG_URL`,
-`TIRITH_API_KEY`.
+`TIRITH_API_KEY` (optional, not needed today).
 
 ## Validation
 

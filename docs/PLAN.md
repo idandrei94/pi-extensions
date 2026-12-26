@@ -81,7 +81,8 @@ approves a patch.
 ## Constraints
 
 - Only an OpenAI-compatible endpoint is needed (StrixFold).
-- API key is optional; support `TIRITH_API_KEY` when set.
+- No API key is required today. The `apiKey` field is kept for future auth;
+  support `TIRITH_API_KEY` when set.
 - No permission system for now; sandbox later.
 - Project trust default: `never`. Project `.pi` resources do not load unless
   explicitly trusted.
@@ -118,10 +119,9 @@ Approach:
   `https://minastirith.danslab.home.net:12346/v1`, and models:
   - `deepseek-v4.1-flash` (1M context, `maxTokens: 128000`)
   - `deepseek-v4.1-flash-400k` (400k context, `maxTokens: 65536`)
-- Optional API key: `apiKey` from `$TIRITH_API_KEY` or `!command`; verify Pi's
-  behavior when the variable is unset. If Pi refuses a missing key, use a
-  custom provider auth/header path or a no-auth sentinel so no Authorization
-  header is sent when unset.
+- API key: not required today. Keep an optional `apiKey` field
+  (`$TIRITH_API_KEY`) for future auth; verify Pi's behavior when the variable
+  is unset. The server accepts requests without an Authorization header.
 - `before_provider_request`: rewrite `payload.model` to `ds41-flash` for the
   `tirith` provider. This keeps local catalog ids DeepSeek-classified while
   the wire id is correct.
@@ -146,7 +146,7 @@ Verify:
 - `reasoning_effort: high` returns reasoning; thinking off sends
   `reasoning_effort: none` (or Pi's equivalent).
 - Tool calls work with `temperature: 0.6`, `top_k: 40`.
-- API key set -> Bearer header; unset -> no auth header and no failure.
+- No key set -> request succeeds without auth; key set -> Bearer header.
 
 ### 2. `searsearch` (Phase 0)
 

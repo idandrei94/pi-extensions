@@ -85,7 +85,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     id: "tirith",
     baseUrl: "https://minastirith.danslab.home.net:12346/v1",
     wireModelId: "ds41-flash",
-    apiKey: "$TIRITH_API_KEY",
+    apiKey: "N/A",
     mainModelId: "deepseek-v4.1-flash",
     subagentModelId: "deepseek-v4.1-flash-400k",
     mainContextWindow: 1046510,
@@ -262,6 +262,7 @@ function applyEnvOverrides(config: HarnessConfig, env: Record<string, string | u
   if (env.PI_HARNESS_PROVIDER_BASE_URL) config.provider.baseUrl = env.PI_HARNESS_PROVIDER_BASE_URL;
   if (env.PI_HARNESS_WIRE_MODEL_ID) config.provider.wireModelId = env.PI_HARNESS_WIRE_MODEL_ID;
   if (env.PI_HARNESS_API_KEY) config.provider.apiKey = env.PI_HARNESS_API_KEY;
+  if (env.TIRITH_API_KEY) config.provider.apiKey = env.TIRITH_API_KEY;
   if (env.PI_HARNESS_SUBAGENTS_MAX_CONCURRENCY) {
     config.subagents.maxConcurrency = clampInt(
       env.PI_HARNESS_SUBAGENTS_MAX_CONCURRENCY,
