@@ -641,3 +641,28 @@ all pass: `live-smoke`, `live-image-error`, `live-implementer`,
   still contained the error-triggering prompt text. The fallback now uses the
   error assistant entry id, which the following `context_edit` deletes, leaving
   an empty kept range.
+
+## Cold-prefill body timeout (`UND_ERR_BODY_TIMEOUT`)
+
+- `UND_ERR_BODY_TIMEOUT` is undici's `BodyTimeoutError`. Pi sets `bodyTimeout`
+  and `headersTimeout` on the global dispatcher to `httpIdleTimeoutMs`
+  (default `300000` ms) in `packages/coding-agent/src/core/http-dispatcher.ts`.
+- The body timer is armed when response headers arrive and refreshed only when
+  body bytes arrive. StrixFold sends the SSE headers immediately, then nothing
+  while it prefills, so a prefill longer than the timeout destroys the socket.
+- It surfaces as `terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)`:
+  undici errors the body with `TypeError('terminated', { cause })` and Pi's
+  `withCauseDetail` appends the deepest cause and its code.
+- The OpenAI SDK timeout does not apply to streaming bodies (its timer is
+  cleared once headers arrive), so undici's `bodyTimeout` is the only body
+  deadline. `retry.provider.timeoutMs` only moves the SDK timeout.
+- Trigger seen in sessions: a mid-session tool-set change (session resumed
+  after the harness added a tool) breaks StrixFold's exact-prefix cache, so the
+  next request is a full cold prefill of ~450k-635k tokens. At ~1-1.5k PP t/s
+  that exceeds 300 s.
+- Session evidence: 14 occurrences, all 303.6-306.7 s with 0 tokens. Each
+  session's first failure follows a `system` message with `toolsAdded`; the
+  rest are auto-retries (`terminated`/`timeout` match the retryable pattern)
+  and goal continuations.
+- Fix: `httpIdleTimeoutMs: 1250000` (1250 s) in `config/settings.json`. At a
+  conservative 800 PP t/s, a full 1M-token cold prefill is ~1250 s.

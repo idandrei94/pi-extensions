@@ -619,3 +619,25 @@
     caller cannot signal an unrelated process group.
   - 385 unit tests pass; mock core, review-findings, jobs, and btw suites
     confirm sampling, image-error fallback, and abort behavior.
+
+## ADR-035: Raise the HTTP idle timeout for cold prefills
+
+- **Status:** accepted
+- **Context:** `UND_ERR_BODY_TIMEOUT` fired 14 times in sessions, each at
+  303.6-306.7 s with 0 tokens. Pi's global undici dispatcher uses
+  `httpIdleTimeoutMs` (default 300 s) as `bodyTimeout`, which is armed at
+  response headers and only refreshed by body bytes. A mid-session tool-set
+  change breaks StrixFold's exact-prefix cache, so the next request is a cold
+  prefill of the whole context; at ~1-1.5k PP t/s a 450k-635k token prefill
+  exceeds 300 s.
+- **Decision:** set `httpIdleTimeoutMs: 1250000` (1250 s) in
+  `config/settings.json` (and the installed `~/.pi/agent/settings.json`).
+  At a conservative 800 PP t/s, a full 1M-token cold prefill is ~1250 s.
+- **Consequences:**
+  - Cold prefills up to a full 1M context complete instead of aborting at
+    300 s. A truly hung connection still times out after ~21 min.
+  - The SDK request timeout also becomes 1250 s, since it falls back to the
+    same setting when `retry.provider.timeoutMs` is unset.
+  - `/settings` shows the value as `1250 sec` (not one of the preset choices).
+  - Keeping the tool set stable within a session is still the cheaper fix:
+    it avoids the cold prefill entirely.
