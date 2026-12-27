@@ -283,10 +283,10 @@ Facts verified while implementing and testing `extensions/pi-harness`:
 - **Pi compaction:** `prepareCompaction()` returns `undefined` when there is
   nothing to summarize (e.g. a fresh session whose only message is the poisoned
   image prompt). Overflow recovery only runs if `isContextOverflow()` matches
-  the assistant error message. The extension appends an overflow hint to the
-  StrixFold image-limit error in `message_end`, compacts, and if Pi cannot
-  prepare a cut point, appends a `compaction` draft in `agent_before_settle`
-  with `continue: true`.
+  the assistant error message. The extension does not append an overflow hint
+  to the StrixFold image-limit error; it evicts the latest image message in
+  `message_end` and, if Pi cannot prepare a cut point, appends a `compaction`
+  draft in `agent_before_settle` with `continue: true`.
 - **StrixFold image-limit error:** the server returns HTTP 400 with
   `image input: the request carries N images (its earlier turns' included), more
   than the 32 this server takes in one request (--vision-max-images)`. Live
@@ -589,8 +589,8 @@ new edge-case files: 278 tests, 271 pass, 7 skipped.
 
 ## Review fixes (2026-12-26)
 
-All 36 tickets under `.scratch/review-fixes/issues/` are implemented and closed.
-Unit tests: 383 pass, 0 fail, 0 skipped. Pi integration tests all pass:
+All 37 tickets under `.scratch/review-fixes/issues/` are implemented and closed.
+Unit tests: 385 pass, 0 fail, 0 skipped. Pi integration tests all pass:
 `mock-core`, `mock-advanced`, `mock-goal-skills`, `mock-review-findings`,
 `mock-agents`, `mock-jobs`, `mock-btw`, `settings-menu`. Live StrixFold tests
 all pass: `live-smoke`, `live-image-error`, `live-implementer`,
@@ -608,6 +608,15 @@ all pass: `live-smoke`, `live-image-error`, `live-implementer`,
 - `pi.appendUsage` persists only `kind/provider/model/usage/note` (no status).
   Subagent completion status is encoded in `note` as `agent|status` so metrics
   can reconstruct completed/failed counts after reload.
+- Pi applies `model.samplingParams` in both the agent loop and
+  `modelRegistry.complete()` via `resolveSamplingParams`, so sampling belongs
+  on the registered models only. The payload rewrite must not overwrite it, or
+  per-request overrides are lost.
+- `killProcessTree` signals `-pid` only for a detached child that leads its own
+  process group. Non-detached callers must pass `{ detached: false }` so the
+  parent's process group is never targeted.
+- The `withOverflowHint`/`stripOverflowHint` helpers were dead code: the
+  `agent_before_settle` fallback compaction replaced the overflow-hint path.
 - Prompt caching is prefix-based. Evicting the oldest images rewrites the prefix
   once; keeping the evicted set stable afterwards keeps the prefix stable.
 - `Math.max(0, NaN)` is NaN, so guard numeric fields with `Number.isFinite`

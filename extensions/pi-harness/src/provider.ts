@@ -63,7 +63,7 @@ export function registerProvider(pi: ExtensionAPI, config: HarnessConfig) {
 
   pi.on("before_provider_request", (event, ctx) => {
     if (ctx.model?.provider !== provider.id) return;
-    return rewriteStrixfoldPayload(event.payload, provider.wireModelId, provider.sampling);
+    return rewriteStrixfoldPayload(event.payload, provider.wireModelId);
   });
 
   // StrixFold's cache is free and server-managed; don't spend compute warming it.

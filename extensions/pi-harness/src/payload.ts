@@ -1,10 +1,3 @@
-export interface StrixfoldSampling {
-  temperature: number;
-  top_k: number;
-}
-
-export const DEFAULT_SAMPLING: StrixfoldSampling = { temperature: 0.6, top_k: 40 };
-
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -12,14 +5,13 @@ export function isObject(value: unknown): value is Record<string, unknown> {
 /**
  * Rewrite the request payload for StrixFold:
  * - local catalog ids (deepseek-v4.1-flash / -400k) become the wire id ds41-flash
- * - tool turns always sample with temperature 0.6 and top_k 40
  * - tool_choice is removed (StrixFold does not need it and "none" hurts cache)
+ *
+ * Sampling (temperature 0.6, top_k 40) is owned by the registered models'
+ * `samplingParams`, which Pi applies to both the agent loop and `complete()`
+ * calls. This rewrite leaves sampling untouched so per-request overrides work.
  */
-export function rewriteStrixfoldPayload(
-  payload: unknown,
-  wireModelId = "ds41-flash",
-  sampling: StrixfoldSampling = DEFAULT_SAMPLING,
-): unknown {
+export function rewriteStrixfoldPayload(payload: unknown, wireModelId = "ds41-flash"): unknown {
   if (!isObject(payload)) return payload;
   const next: Record<string, unknown> = { ...payload };
   if (typeof next.model === "string" && next.model !== wireModelId && !isStrixfoldCatalogModel(next.model)) {
@@ -29,8 +21,6 @@ export function rewriteStrixfoldPayload(
   if (typeof next.model === "string" && next.model !== wireModelId) {
     next.model = wireModelId;
   }
-  next.temperature = sampling.temperature;
-  next.top_k = sampling.top_k;
   delete next.tool_choice;
   return next;
 }

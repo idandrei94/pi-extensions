@@ -22,20 +22,6 @@ export function isImageLimitError(message: string | undefined): boolean {
   return IMAGE_LIMIT_PATTERNS.some((pattern) => pattern.test(message));
 }
 
-/**
- * Pi only runs overflow recovery for error messages matching its overflow
- * patterns. Append a harmless overflow phrase so Pi compacts and retries; our
- * compaction hook then removes the poisoned message.
- */
-export function withOverflowHint(message: string): string {
-  if (/exceeds the context window/i.test(message)) return message;
-  return `${message} (image limit exceeded; exceeds the context window)`;
-}
-
-export function stripOverflowHint(message: string): string {
-  return message.replace(/ \(image limit exceeded; exceeds the context window\)$/, "");
-}
-
 export interface ImageErrorTrigger {
   errorAssistantEntryId: string;
   triggerEntryId: string;

@@ -11,8 +11,7 @@ test("rewriteStrixfoldPayload leaves non-StrixFold models untouched", () => {
 test("rewriteStrixfoldPayload rewrites catalog and wire models", () => {
   const catalog = rewriteStrixfoldPayload({ model: "deepseek-v4.1-flash", temperature: 1 });
   assert.equal(catalog.model, "ds41-flash");
-  assert.equal(catalog.temperature, 0.6);
-  assert.equal(catalog.top_k, 40);
+  assert.equal(catalog.temperature, 1);
   const wire = rewriteStrixfoldPayload({ model: "ds41-flash" });
   assert.equal(wire.model, "ds41-flash");
 });

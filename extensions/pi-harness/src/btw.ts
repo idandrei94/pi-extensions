@@ -202,7 +202,8 @@ export function registerBtw(pi: ExtensionAPI, config: HarnessConfig, images?: Im
         });
 
         // complete() bypasses the agent loop's before_provider_request hook, so apply
-        // the StrixFold payload rewrite (wire model id, sampling, no tool_choice) here.
+        // the StrixFold payload rewrite (wire model id, no tool_choice) here. Sampling
+        // comes from the model's samplingParams.
         const providerId = config.provider.id;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 120000);
@@ -215,7 +216,7 @@ export function registerBtw(pi: ExtensionAPI, config: HarnessConfig, images?: Im
             signal: controller.signal,
             onPayload: (payload: unknown) =>
               model?.provider === providerId
-                ? rewriteStrixfoldPayload(payload, config.provider.wireModelId, config.provider.sampling)
+                ? rewriteStrixfoldPayload(payload, config.provider.wireModelId)
                 : payload,
           });
         } finally {

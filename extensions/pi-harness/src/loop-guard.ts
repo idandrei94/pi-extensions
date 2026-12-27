@@ -113,7 +113,7 @@ export function registerLoopGuard(
           cacheRetention: "none",
           sessionId: `loop-guard-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           onPayload: (payload: unknown) =>
-            rewriteStrixfoldPayload(payload, config.provider.wireModelId, config.provider.sampling),
+            rewriteStrixfoldPayload(payload, config.provider.wireModelId),
         },
       );
       if (response?.stopReason === "error" || response?.stopReason === "aborted") return null;

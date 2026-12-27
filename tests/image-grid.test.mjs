@@ -8,7 +8,7 @@ import {
   gridCells,
   paddedDimension,
 } from "../extensions/pi-harness/src/image-grid.ts";
-import { isImageLimitError, withOverflowHint, stripOverflowHint } from "../extensions/pi-harness/src/image-error.ts";
+import { isImageLimitError } from "../extensions/pi-harness/src/image-error.ts";
 
 test("grid tokens follow DeepSeek's rows*(cols+1)+2 rule", () => {
   assert.equal(gridTokens(1, 1), 4);
@@ -52,12 +52,4 @@ test("image limit error detection matches StrixFold's message", () => {
   assert.equal(isImageLimitError(msg), true);
   assert.equal(isImageLimitError("prompt is too long"), false);
   assert.equal(isImageLimitError(undefined), false);
-});
-
-test("overflow hint is idempotent and removable", () => {
-  const original = "image input: too many images";
-  const hinted = withOverflowHint(original);
-  assert.match(hinted, /exceeds the context window/);
-  assert.equal(withOverflowHint(hinted), hinted);
-  assert.equal(stripOverflowHint(hinted), original);
 });

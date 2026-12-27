@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Findings (all three need to be double-checked)
 
@@ -25,15 +25,32 @@
   Check whether a non-detached caller could kill an unrelated group; add a
   `detached` option or a guard/documentation so the assumption is explicit.
 
+## Verification
+
+- **Sampling:** Pi's `openai-completions` applies `model.samplingParams` via
+  `resolveSamplingParams` for the agent loop, and `modelRegistry.complete()`
+  goes through `buildBaseOptions` which resolves the same `model.samplingParams`.
+  So the hook rewrite was a duplicate. Fix: `model.samplingParams` is the single
+  source of truth; `rewriteStrixfoldPayload` only rewrites the wire model id and
+  removes `tool_choice`. Per-request overrides now survive.
+- **Overflow hint:** `images.ts` `message_end` explicitly does not append the
+  hint; the `agent_before_settle` fallback compaction replaced that path. The
+  helpers were dead. Fix: removed `withOverflowHint`/`stripOverflowHint` and
+  their test.
+- **Process group:** `process.kill(-pid, sig)` only makes sense when `pid` leads
+  its own process group. Fix: `killProcessTree` takes `{ detached?: boolean }`
+  (default true) and uses a pure `killTargets` helper; callers pass
+  `{ detached: process.platform !== "win32" }` to match their spawn options.
+
 ## Acceptance criteria
 
-- [ ] Each of the three items is verified against the current code and Pi
+- [x] Each of the three items is verified against the current code and Pi
       behavior; findings recorded in the ticket comments.
-- [ ] Duplicated sampling has one source of truth (or a documented reason for
+- [x] Duplicated sampling has one source of truth (or a documented reason for
       both).
-- [ ] `withOverflowHint`/`stripOverflowHint` are either removed with their
+- [x] `withOverflowHint`/`stripOverflowHint` are either removed with their
       tests or kept with a documented reason.
-- [ ] `killProcessTree` makes the detached-group assumption explicit (option,
+- [x] `killProcessTree` makes the detached-group assumption explicit (option,
       guard, or documented contract).
-- [ ] No dead code or stale exports left behind; unit tests and Pi integration
+- [x] No dead code or stale exports left behind; unit tests and Pi integration
       tests stay green.

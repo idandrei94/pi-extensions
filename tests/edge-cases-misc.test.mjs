@@ -115,14 +115,14 @@ test("prompt-history: session extraction skips empty branches and blank text", (
 
 // ---------- payload ----------
 
-test("payload: non-string model is left untouched, sampling still enforced", () => {
+test("payload: non-string model is left untouched, sampling is not injected", () => {
   const next = rewriteStrixfoldPayload({ model: 123, messages: [] });
   assert.equal(next.model, 123);
-  assert.equal(next.temperature, 0.6);
-  assert.equal(next.top_k, 40);
+  assert.equal("temperature" in next, false);
+  assert.equal("top_k" in next, false);
 });
 
-test("payload: missing fields get defaults, extra and nested keys preserved, input not mutated", () => {
+test("payload: missing fields stay absent, extra and nested keys preserved, input not mutated", () => {
   const original = {
     messages: [{ role: "user", content: "hi" }],
     stream: true,
@@ -131,8 +131,8 @@ test("payload: missing fields get defaults, extra and nested keys preserved, inp
   };
   const snapshot = JSON.stringify(original);
   const next = rewriteStrixfoldPayload(original);
-  assert.equal(next.temperature, 0.6);
-  assert.equal(next.top_k, 40);
+  assert.equal("temperature" in next, false);
+  assert.equal("top_k" in next, false);
   assert.equal(next.stream, true);
   assert.deepEqual(next.extra, { nested: { a: 1 } });
   assert.equal("tool_choice" in next, false);

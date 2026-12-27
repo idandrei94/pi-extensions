@@ -27,7 +27,7 @@ models.
 | `extensions/pi-harness/src/job-registry.ts` | In-memory registry of background jobs (status, output, exit code, abort handle, bounded history). |
 | `extensions/pi-harness/src/job-panel.ts` | `/jobs` panel: list jobs with status/stats, open output, abort a running job; footer count. |
 | `extensions/pi-harness/src/job-panel-core.ts` | Pure job panel logic: status glyphs, stats, filtering, output lines. |
-| `extensions/pi-harness/src/process-tree.ts` | Shared process-tree kill helper (POSIX process group + descendants, Windows taskkill). |
+| `extensions/pi-harness/src/process-tree.ts` | Shared process-tree kill helper (POSIX process group when detached + descendants, Windows taskkill). |
 | `extensions/pi-harness/src/goal.ts` | `/goal` commands, goal tool, continuation loop, stall detection, footer status, `/skill:<name>` injection. |
 | `extensions/pi-harness/src/goal-skills-core.ts` | Pure goal-skill logic: `/skill:<name>` parsing, SKILL.md resolution, frontmatter stripping, `<skill>` block formatting. |
 | `extensions/pi-harness/src/loop-guard.ts` | Loop detection during active goals: static signals plus a 400k thinking-off LLM review, then a steer nudge user message. |
@@ -244,7 +244,7 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (383 tests)
+npm test                 # unit tests (385 tests)
 npm run test:mock        # mock OpenAI server scenarios
 npm run test:mock:review # review-finding regression scenarios
 npm run test:mock:agents # /agents subagent panel scenario
@@ -262,7 +262,7 @@ tests use `PI_CLI` or the throwaway Pi runtime path
 `%TEMP%\opencode\pi-runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`.
 
 Verified in this workspace:
-- Unit tests: 383/383 pass (including the review-finding, subagent-panel, and job-panel tests).
+- Unit tests: 385/385 pass (including the review-finding, subagent-panel, and job-panel tests).
 - Review-finding mock scenarios: all pass.
 - Open-finding mock scenarios: all pass in a disposable Docker container.
 - Mock core scenarios: provider payload/model/sampling/thinking, optional API
@@ -311,9 +311,9 @@ Verified in this workspace:
 
 ## Review backlog
 
-A full review of the bundle (all 20 commits since `4131577`) was tracked as 36
-tickets under `.scratch/review-fixes/issues/`. All 36 tickets are implemented
+A full review of the bundle (all 20 commits since `4131577`) was tracked as 37
+tickets under `.scratch/review-fixes/issues/`. All 37 tickets are implemented
 and closed. The review covered all 41 source files and added four edge-case
-test files (`tests/edge-cases-*.test.mjs`, 61 tests). Unit tests: 383 pass, 0
+test files (`tests/edge-cases-*.test.mjs`, 61 tests). Unit tests: 385 pass, 0
 fail, 0 skipped. All 8 mock Pi integration suites pass. See `docs/FINDINGS.md`
-and ADR-031/ADR-032 in `docs/DECISIONS.md`.
+and ADR-031/ADR-032/ADR-034 in `docs/DECISIONS.md`.

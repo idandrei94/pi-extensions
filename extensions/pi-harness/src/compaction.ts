@@ -410,7 +410,7 @@ export function registerCompaction(pi: ExtensionAPI, config: HarnessConfig) {
     }
 
     const onPayload = (payload: unknown) =>
-      rewriteStrixfoldPayload(payload, config.provider.wireModelId, config.provider.sampling);
+      rewriteStrixfoldPayload(payload, config.provider.wireModelId);
     const methods = config.compaction.methodOrder.length > 0 ? config.compaction.methodOrder : ["handoff", "soft"];
     let lastError: Error | undefined;
     for (const method of methods) {

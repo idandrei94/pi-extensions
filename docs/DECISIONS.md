@@ -594,3 +594,28 @@
     `abort` action or the `/agents` panel `x` key.
   - Chain steps start one at a time in the background; the chain reports the
     first step id immediately and the group result lists every step id.
+
+## ADR-034: Judgement-call cleanup (ticket 37)
+
+- **Status:** accepted
+- **Context:** Three judgement calls from the review needed verification before
+  changing anything: duplicated sampling, unused overflow-hint helpers, and the
+  process-group assumption in `killProcessTree`.
+- **Decision:**
+  - Sampling: `model.samplingParams` is the single source of truth. Pi applies
+    it in the agent loop and in `modelRegistry.complete()` via
+    `resolveSamplingParams`. `rewriteStrixfoldPayload` now only rewrites the
+    wire model id and removes `tool_choice`, leaving sampling untouched so
+    per-request overrides work.
+  - Overflow hint: removed `withOverflowHint` and `stripOverflowHint` and their
+    test. The `agent_before_settle` fallback compaction replaced that path.
+  - Process tree: `killProcessTree` takes `{ detached?: boolean }` (default
+    true) and exposes a pure `killTargets` helper. Callers pass
+    `{ detached: process.platform !== "win32" }` to match how they spawn.
+- **Consequences:**
+  - One sampling source; no duplicate enforcement in the payload hook.
+  - No dead exports in `image-error.ts`.
+  - The detached-group assumption is explicit and unit-tested; a non-detached
+    caller cannot signal an unrelated process group.
+  - 385 unit tests pass; mock core, review-findings, jobs, and btw suites
+    confirm sampling, image-error fallback, and abort behavior.

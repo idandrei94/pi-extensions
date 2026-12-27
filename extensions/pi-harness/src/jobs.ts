@@ -159,10 +159,10 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
 
     state.timeoutTimer = setTimeout(() => {
       state.timedOut = true;
-      killProcessTree(proc.pid, "SIGTERM");
+      killProcessTree(proc.pid, "SIGTERM", { detached: process.platform !== "win32" });
       if (!state.killTimer) {
         state.killTimer = setTimeout(() => {
-          if (!state.finished) killProcessTree(proc.pid, "SIGKILL");
+          if (!state.finished) killProcessTree(proc.pid, "SIGKILL", { detached: process.platform !== "win32" });
         }, 5000);
       }
     }, config.jobs.hardTimeoutMs);
@@ -249,10 +249,10 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
       }
       if (record.status === "running") {
         state.aborted = true;
-        killProcessTree(state.proc?.pid, "SIGTERM");
+        killProcessTree(state.proc?.pid, "SIGTERM", { detached: process.platform !== "win32" });
         if (!state.killTimer) {
           state.killTimer = setTimeout(() => {
-            if (!state.finished) killProcessTree(state.proc?.pid, "SIGKILL");
+            if (!state.finished) killProcessTree(state.proc?.pid, "SIGKILL", { detached: process.platform !== "win32" });
           }, 5000);
         }
       }

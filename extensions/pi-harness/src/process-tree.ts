@@ -32,12 +32,36 @@ export function collectDescendants(rootPid: number): number[] {
   return result;
 }
 
+export interface KillProcessTreeOptions {
+  /**
+   * True when `pid` was spawned with `detached: true` on POSIX, so it leads
+   * its own process group and `-pid` reaches the whole group. When false, the
+   * process-group signal is skipped and only the process and its descendants
+   * are signalled. Defaults to true to match the existing callers.
+   */
+  detached?: boolean;
+}
+
 /**
- * Kill a process and its descendant tree. On POSIX the child is spawned
- * detached so its process group can be signalled; Pi's bash tool spawns
+ * Signal targets for a process tree. On POSIX a detached child leads its own
+ * process group, so `-pid` reaches the whole group. A non-detached child must
+ * not be signalled by group id: `-pid` would not name its group.
+ */
+export function killTargets(pid: number, descendants: number[], detached: boolean): number[] {
+  return detached ? [-pid, pid, ...descendants] : [pid, ...descendants];
+}
+
+/**
+ * Kill a process and its descendant tree. On POSIX, pass `detached: true`
+ * (the default) only when the child was spawned detached so it leads its own
+ * process group; otherwise pass `detached: false`. Pi's bash tool spawns
  * detached shells, so descendants are also killed individually.
  */
-export function killProcessTree(pid: number | undefined, sig: NodeJS.Signals): void {
+export function killProcessTree(
+  pid: number | undefined,
+  sig: NodeJS.Signals,
+  options: KillProcessTreeOptions = {},
+): void {
   if (!pid) return;
   if (process.platform === "win32") {
     try {
@@ -50,16 +74,9 @@ export function killProcessTree(pid: number | undefined, sig: NodeJS.Signals): v
     return;
   }
   const descendants = collectDescendants(pid);
-  try {
-    process.kill(-pid, sig);
-  } catch {
+  for (const target of killTargets(pid, descendants, options.detached ?? true)) {
     try {
-      process.kill(pid, sig);
-    } catch {}
-  }
-  for (const child of descendants) {
-    try {
-      process.kill(child, sig);
+      process.kill(target, sig);
     } catch {}
   }
 }

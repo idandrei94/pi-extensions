@@ -493,7 +493,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
             resolve(result);
           };
           const killTree = (sig: NodeJS.Signals) => {
-            killProcessTree(proc?.pid, sig);
+            killProcessTree(proc?.pid, sig, { detached: process.platform !== "win32" });
           };
           const abortProcess = () => {
             if (closed || exited || proc.exitCode !== null || proc.signalCode !== null) return;
