@@ -244,7 +244,7 @@ Environment overrides: `PI_HARNESS_PROVIDER_BASE_URL`,
 Run from this repo:
 
 ```powershell
-npm test                 # unit tests (378 tests)
+npm test                 # unit tests (383 tests)
 npm run test:mock        # mock OpenAI server scenarios
 npm run test:mock:review # review-finding regression scenarios
 npm run test:mock:agents # /agents subagent panel scenario
@@ -262,7 +262,7 @@ tests use `PI_CLI` or the throwaway Pi runtime path
 `%TEMP%\opencode\pi-runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`.
 
 Verified in this workspace:
-- Unit tests: 215/215 pass (including the review-finding, subagent-panel, and job-panel tests).
+- Unit tests: 383/383 pass (including the review-finding, subagent-panel, and job-panel tests).
 - Review-finding mock scenarios: all pass.
 - Open-finding mock scenarios: all pass in a disposable Docker container.
 - Mock core scenarios: provider payload/model/sampling/thinking, optional API
@@ -314,6 +314,6 @@ Verified in this workspace:
 A full review of the bundle (all 20 commits since `4131577`) was tracked as 36
 tickets under `.scratch/review-fixes/issues/`. All 36 tickets are implemented
 and closed. The review covered all 41 source files and added four edge-case
-test files (`tests/edge-cases-*.test.mjs`, 61 tests). Unit tests: 378 pass, 0
+test files (`tests/edge-cases-*.test.mjs`, 61 tests). Unit tests: 383 pass, 0
 fail, 0 skipped. All 8 mock Pi integration suites pass. See `docs/FINDINGS.md`
 and ADR-031/ADR-032 in `docs/DECISIONS.md`.

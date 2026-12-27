@@ -69,6 +69,12 @@ Delivered deviations from the original module split:
   every 5 minutes while running, has a 30-minute hard timeout, and notifies the
   session with a `<background-result>` message when finished. `/jobs` shows the
   panel and the footer shows the running job count.
+- Subagents became non-blocking after the initial plan: `task` gained
+  `action: start/list/output/abort` and returns ids immediately. The session is
+  poked with `<subagent-started>`, `<subagent-health>` every 5 minutes,
+  `<subagent-result>`, and one `<subagent-group-result>` per parallel group or
+  chain. The 10-minute kill timer was replaced by `healthCheckIntervalMs`
+  (5 min) and `hardTimeoutMs` (30 min).
 - Pi 1.11.0 is installed globally on this machine (`npm install -g
   @earendil-works/pi-coding-agent@1.11.0`).
 

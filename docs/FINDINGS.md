@@ -590,7 +590,7 @@ new edge-case files: 278 tests, 271 pass, 7 skipped.
 ## Review fixes (2026-12-26)
 
 All 36 tickets under `.scratch/review-fixes/issues/` are implemented and closed.
-Unit tests: 378 pass, 0 fail, 0 skipped. Pi integration tests all pass:
+Unit tests: 383 pass, 0 fail, 0 skipped. Pi integration tests all pass:
 `mock-core`, `mock-advanced`, `mock-goal-skills`, `mock-review-findings`,
 `mock-agents`, `mock-jobs`, `mock-btw`, `settings-menu`. Live StrixFold tests
 all pass: `live-smoke`, `live-image-error`, `live-implementer`,
