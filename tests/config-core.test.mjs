@@ -75,12 +75,12 @@ test("unknown thinking level falls back to the default", () => {
   assert.equal(config.subagents.defaultThinking, DEFAULT_CONFIG.subagents.defaultThinking);
 });
 
-test("subagent timeouts default to 5 min health checks and a 30 min hard timeout", () => {
+test("subagent timeouts default to 5 min health checks and a 60 min hard timeout", () => {
   assert.equal(DEFAULT_CONFIG.subagents.healthCheckIntervalMs, 300000);
-  assert.equal(DEFAULT_CONFIG.subagents.hardTimeoutMs, 1800000);
+  assert.equal(DEFAULT_CONFIG.subagents.hardTimeoutMs, 3600000);
   const config = normalizeConfig(DEFAULT_CONFIG, {}, {});
   assert.equal(config.subagents.healthCheckIntervalMs, 300000);
-  assert.equal(config.subagents.hardTimeoutMs, 1800000);
+  assert.equal(config.subagents.hardTimeoutMs, 3600000);
 });
 
 test("legacy subagents.timeoutMs maps to hardTimeoutMs when hardTimeoutMs is absent", () => {

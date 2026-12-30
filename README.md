@@ -23,6 +23,8 @@ models.
 | `extensions/pi-harness/src/subagent-registry.ts` | In-memory registry of subagent runs (status, usage, messages, abort handle, bounded history). |
 | `extensions/pi-harness/src/subagent-panel.ts` | `/agents` panel: list subagents with status/stats, open a compact activity view, abort a running one; footer count. |
 | `extensions/pi-harness/src/subagent-panel-core.ts` | Pure panel logic: status glyphs, stats/elapsed formatting, filtering, compact activity lines. |
+| `extensions/pi-harness/src/subagent-inbox.ts` | Child-side inbox: polls the `PI_HARNESS_SUBAGENT_INBOX` file and steers the child with the wrap-up message. |
+| `extensions/pi-harness/src/subagent-timeout.ts` | Pure wrap-up timing: `max(10% of the timeout, 5 minutes)` before the hard timeout. |
 | `extensions/pi-harness/src/jobs.ts` | `job` tool: background shell jobs with queue, health checks, hard timeout, and finish notifications. |
 | `extensions/pi-harness/src/job-registry.ts` | In-memory registry of background jobs (status, output, exit code, abort handle, bounded history). |
 | `extensions/pi-harness/src/job-panel.ts` | `/jobs` panel: list jobs with status/stats, open output, abort a running job; footer count. |
@@ -84,7 +86,10 @@ models.
   is poked with `<subagent-started>` when a queued subagent starts. While a
   subagent runs the session is woken every `healthCheckIntervalMs` (default
   5 min) with `<subagent-health>`; subagents have a hard timeout of
-  `hardTimeoutMs` (default 30 min). A finished subagent wakes the session with
+  `hardTimeoutMs` (default 60 min). Shortly before the timeout (10% of the
+  timeout or 5 minutes, whichever is longer) the child is steered with a
+  wrap-up message so it can report what it finished and what it left out. A
+  finished subagent wakes the session with
   `<subagent-result>`, and a parallel group or chain sends one
   `<subagent-group-result>` when it is fully done. Agents load from
   `~/.pi/agent/agents` only by default; project agents require
@@ -222,7 +227,7 @@ Custom harness settings live under `harness` in `settings.json`:
 ```json
 {
   "harness": {
-    "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false, "healthCheckIntervalMs": 300000, "hardTimeoutMs": 1800000 },
+    "subagents": { "maxConcurrency": 2, "maxParallelTasks": 8, "allowProjectAgents": false, "healthCheckIntervalMs": 300000, "hardTimeoutMs": 3600000 },
     "jobs": { "maxConcurrency": 4, "healthCheckIntervalMs": 300000, "hardTimeoutMs": 1800000, "maxOutputBytes": 262144 },
     "images": { "budget": 32, "evictionStepPercent": 25, "maxImagesPerPrompt": 10 },
     "goal": { "maxStalls": 3, "maxObjective": 4000 },

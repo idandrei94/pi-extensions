@@ -526,8 +526,14 @@ fixed these findings:
 ## Subagent panel
 
 - Subagents are spawned as `--mode json -p` child processes; the parent parses
-  `message_end` lines. Print mode has no stdin input, so children cannot be
-  steered without switching to `--mode rpc`.
+  `message_end` lines. Print mode consumes stdin for the prompt and then closes
+  it, so there is no stdin steering channel. Steering is done through a
+  file-based inbox instead: the parent passes `PI_HARNESS_SUBAGENT_INBOX`, the
+  child's `subagent-inbox.ts` polls the file every 500 ms, and calls
+  `pi.sendUserMessage(text, { deliverAs: "steer" })`.
+- `pi.sendUserMessage(..., { deliverAs: "steer" })` works while the child is
+  streaming and queues the message into the active run (`agent-session.ts`).
+  The extension action wrapper catches rejections and emits an extension error.
 - The `/agents` panel reads an in-memory registry updated by `subagents.ts`;
   the RPC fallback uses `ctx.ui.select` + `ctx.ui.notify`.
 - `task` is non-blocking: it validates synchronously, registers the record, and
@@ -538,6 +544,14 @@ fixed these findings:
   acquired), not `startedAt`, so queue time is excluded.
 - `pi.sendMessage(..., { triggerTurn: true })` works from a timer callback after
   the tool returned, as long as the `ctx` captured in `execute` is kept.
+- Health pings are queued as `followUp` messages when the session is streaming
+  (`agent-session.ts` `sendCustomMessage`). They can be delivered after the
+  subagent already finished or timed out, so the main agent sees stale
+  `<subagent-health state="running">` messages. Skipping the ping when
+  `ctx.isIdle()` is false avoids the queue entirely.
+- The wrap-up ping fires `max(10% of the hard timeout, 5 minutes)` before the
+  timeout (`subagent-timeout.ts`). With the 60-minute default that is 6 minutes
+  left, at 54 minutes.
 
 ## Background jobs
 

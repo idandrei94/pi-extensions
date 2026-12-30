@@ -74,7 +74,7 @@ Delivered deviations from the original module split:
   poked with `<subagent-started>`, `<subagent-health>` every 5 minutes,
   `<subagent-result>`, and one `<subagent-group-result>` per parallel group or
   chain. The 10-minute kill timer was replaced by `healthCheckIntervalMs`
-  (5 min) and `hardTimeoutMs` (30 min).
+  (5 min) and `hardTimeoutMs` (60 min).
 - Pi 1.11.0 is installed globally on this machine (`npm install -g
   @earendil-works/pi-coding-agent@1.11.0`).
 

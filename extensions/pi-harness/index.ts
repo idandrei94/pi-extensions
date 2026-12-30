@@ -15,6 +15,7 @@ import { registerProvider } from "./src/provider.ts";
 import { registerQuestion } from "./src/question.ts";
 import { registerSearsearch } from "./src/searsearch.ts";
 import { registerSettingsMenu } from "./src/settings-menu.ts";
+import { registerSubagentInbox } from "./src/subagent-inbox.ts";
 import { registerSubagentPanel } from "./src/subagent-panel.ts";
 import { registerSubagents } from "./src/subagents.ts";
 
@@ -29,6 +30,7 @@ export default function piHarness(pi: ExtensionAPI) {
   registerSearsearch(pi);
   registerQuestion(pi);
   registerSubagents(pi, config);
+  registerSubagentInbox(pi);
   registerSubagentPanel(pi, config);
   registerJobs(pi, config);
   registerJobPanel(pi, config);

@@ -22,6 +22,7 @@ import { killProcessTree } from "./process-tree.ts";
 import { Semaphore } from "./semaphore.ts";
 import { isAgentFileInsideDir, resolveContainedCwd } from "./subagent-paths.ts";
 import { getFinalOutput, substitutePrevious } from "./subagent-output.ts";
+import { wrapUpDelayMs, wrapUpMinutes } from "./subagent-timeout.ts";
 import { truncateUtf8 } from "./job-output.ts";
 import {
   finishSubagent,
@@ -420,6 +421,7 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
 
       let tmpPromptDir: string | null = null;
       let tmpPromptPath: string | null = null;
+      let inboxPath: string | null = null;
       try {
         const args: string[] = ["--mode", "json", "-p", "--no-session"];
         args.push("--model", model);
@@ -431,10 +433,15 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           tmpPromptPath = tmp.filePath;
           args.push("--append-system-prompt", tmpPromptPath);
         }
+        if (!tmpPromptDir) {
+          tmpPromptDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "pi-subagent-"));
+        }
+        inboxPath = path.join(tmpPromptDir, "inbox.md");
         const env = {
           ...process.env,
           PI_HARNESS_SUBAGENT_DEPTH: String(Number(process.env.PI_HARNESS_SUBAGENT_DEPTH ?? "0") + 1),
           PI_HARNESS_DISABLE_SUBAGENTS: "1",
+          PI_HARNESS_SUBAGENT_INBOX: inboxPath,
         };
 
         let wasAborted = false;
@@ -447,6 +454,8 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           let killTimer: ReturnType<typeof setTimeout> | undefined;
           let graceTimer: ReturnType<typeof setTimeout> | undefined;
           let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+          let warnTimer: ReturnType<typeof setTimeout> | undefined;
+          let settleTimer: ReturnType<typeof setTimeout> | undefined;
           let healthTimer: ReturnType<typeof setInterval> | undefined;
           let buffer = "";
           let proc: ReturnType<typeof spawn>;
@@ -488,6 +497,8 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
             if (killTimer) clearTimeout(killTimer);
             if (graceTimer) clearTimeout(graceTimer);
             if (timeoutTimer) clearTimeout(timeoutTimer);
+            if (warnTimer) clearTimeout(warnTimer);
+            if (settleTimer) clearTimeout(settleTimer);
             if (healthTimer) clearInterval(healthTimer);
             controller.signal.removeEventListener("abort", abortProcess);
             resolve(result);
@@ -498,9 +509,19 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           const abortProcess = () => {
             if (closed || exited || proc.exitCode !== null || proc.signalCode !== null) return;
             wasAborted = true;
+            if (healthTimer) clearInterval(healthTimer);
+            if (warnTimer) clearTimeout(warnTimer);
             killTree("SIGTERM");
             killTimer = setTimeout(() => {
-              if (!closed && !exited) killTree("SIGKILL");
+              if (!closed && !exited) {
+                killTree("SIGKILL");
+                settleTimer = setTimeout(() => {
+                  if (settled) return;
+                  proc.stdout?.destroy();
+                  proc.stderr?.destroy();
+                  finishProcess({ code: null, signal: "SIGKILL" });
+                }, 5000);
+              }
             }, 5000);
           };
 
@@ -528,14 +549,35 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
           healthTimer = setInterval(() => {
             const record = getSubagent(recordId);
             if (!record || record.status !== "running") return;
+            if (timedOut || wasAborted) return;
+            if (typeof ctx?.isIdle === "function" && !ctx.isIdle()) return;
             notifySession(ctx, "subagent-health", renderSubagentHealth(record));
           }, config.subagents.healthCheckIntervalMs);
 
           if (config.subagents.hardTimeoutMs > 0) {
             timeoutTimer = setTimeout(() => {
               timedOut = true;
+              if (healthTimer) clearInterval(healthTimer);
               abortProcess();
             }, config.subagents.hardTimeoutMs);
+
+            const warnDelay = wrapUpDelayMs(config.subagents.hardTimeoutMs);
+            if (warnDelay > 0 && inboxPath) {
+              const minutesLeft = wrapUpMinutes(config.subagents.hardTimeoutMs);
+              warnTimer = setTimeout(() => {
+                const record = getSubagent(recordId);
+                if (!record || record.status !== "running") return;
+                const message = `You are running out of time: this subagent will be killed in about ${minutesLeft} minute${minutesLeft === 1 ? "" : "s"}. Wrap up your task now and report back, making clear what you did and what was left out because of time constraints.`;
+                try {
+                  const tmp = `${inboxPath}.tmp`;
+                  fs.writeFileSync(tmp, message, "utf8");
+                  try {
+                    fs.unlinkSync(inboxPath);
+                  } catch {}
+                  fs.renameSync(tmp, inboxPath);
+                } catch {}
+              }, warnDelay);
+            }
           }
           updateSubagent(recordId, { abort: abortProcess });
 
@@ -601,6 +643,11 @@ export function registerSubagents(pi: ExtensionAPI, config: HarnessConfig) {
         if (tmpPromptPath) {
           try {
             fs.unlinkSync(tmpPromptPath);
+          } catch {}
+        }
+        if (inboxPath) {
+          try {
+            fs.unlinkSync(inboxPath);
           } catch {}
         }
         if (tmpPromptDir) {

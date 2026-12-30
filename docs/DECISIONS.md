@@ -567,8 +567,8 @@
   5-minute health poke on the main agent, and a finish notification.
 - **Decision:** make `task` non-blocking, mirroring the `job` tool.
   - Config: replace `subagents.timeoutMs` with `subagents.healthCheckIntervalMs`
-    (default 300000 = 5 min) and `subagents.hardTimeoutMs` (default 1800000 =
-    30 min). An existing `timeoutMs` is mapped to `hardTimeoutMs` when
+    (default 300000 = 5 min) and `subagents.hardTimeoutMs` (default 3600000 =
+    60 min). An existing `timeoutMs` is mapped to `hardTimeoutMs` when
     `hardTimeoutMs` is absent. Both clamp to `1000..86400000`.
   - Tool: `task` gains `action: "start" | "list" | "output" | "abort"` and `id`.
     `start` validates synchronously (project agents, mode count, unknown agent,
@@ -585,7 +585,7 @@
   - Remove the unused `blocking` agent frontmatter field.
 - **Consequences:**
   - Subagents are no longer killed at 10 minutes; the default hard timeout is
-    30 minutes, matching jobs.
+    60 minutes. Jobs keep their 30-minute default.
   - The main agent turn is no longer held by a subagent run.
   - Live progress is no longer streamed into the tool result (`onUpdate` is
     gone). Progress is visible in `/agents` and in the health pokes, which
@@ -641,3 +641,31 @@
   - `/settings` shows the value as `1250 sec` (not one of the preset choices).
   - Keeping the tool set stable within a session is still the cheaper fix:
     it avoids the cold prefill entirely.
+
+## ADR-036: Subagent wrap-up ping and no stale health pings
+
+- **Status:** accepted
+- **Context:** Subagents run as `pi --mode json -p` children with no steering
+  channel. When a subagent hit the hard timeout, the main session received
+  stale `<subagent-health state="running">` pings that had been queued as
+  follow-ups while the main agent was busy. The main agent then woke up for a
+  subagent that was already `timed_out`.
+- **Decision:**
+  - Raise `harness.subagents.hardTimeoutMs` to 3600000 (60 min) in
+    `config-core.ts`, `config/settings.json`, and `~/.pi/agent/settings.json`.
+  - Add a child-side inbox (`subagent-inbox.ts`): the parent passes
+    `PI_HARNESS_SUBAGENT_INBOX` and writes a wrap-up message to the file when
+    the warning timer fires. The child polls the file and calls
+    `pi.sendUserMessage(message, { deliverAs: "steer" })`.
+  - Warn at `max(10% of the timeout, 5 minutes)` before the hard timeout.
+  - Skip health pings when the session is busy (`ctx.isIdle()` is false) or
+    when the subagent is timed out or aborted. Clear the health timer when the
+    timeout fires or an abort starts.
+  - Add a settle fallback after SIGKILL so the promise always resolves and the
+    record is marked `timed_out` even if the process never exits.
+  - Apply the health-ping and settle fixes to `jobs.ts` as well.
+- **Consequences:**
+  - Subagents get a chance to wrap up and report before being killed.
+  - No stale health pings are queued for a subagent that has already finished.
+  - A hung process that survives SIGKILL no longer keeps the record `running`
+    forever.

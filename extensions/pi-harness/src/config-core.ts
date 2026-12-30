@@ -100,7 +100,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     maxParallelTasks: 8,
     allowProjectAgents: false,
     healthCheckIntervalMs: 300000,
-    hardTimeoutMs: 1800000,
+    hardTimeoutMs: 3600000,
     defaultModel: "tirith/deepseek-v4.1-flash-400k",
     defaultThinking: "high",
   },

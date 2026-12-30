@@ -29,7 +29,9 @@ interface JobState {
   healthTimer?: ReturnType<typeof setInterval>;
   timeoutTimer?: ReturnType<typeof setTimeout>;
   killTimer?: ReturnType<typeof setTimeout>;
+  settleTimer?: ReturnType<typeof setTimeout>;
   exitTimer?: ReturnType<typeof setTimeout>;
+  settle?: () => void;
   release?: () => void;
 }
 
@@ -154,15 +156,20 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
     state.healthTimer = setInterval(() => {
       const current = getJob(record.id);
       if (!current || current.status !== "running") return;
+      if (state.timedOut || state.aborted) return;
+      if (typeof ctx?.isIdle === "function" && !ctx.isIdle()) return;
       notifySession(ctx, "job-health", renderJobHealth(current));
     }, config.jobs.healthCheckIntervalMs);
 
     state.timeoutTimer = setTimeout(() => {
       state.timedOut = true;
+      if (state.healthTimer) clearInterval(state.healthTimer);
       killProcessTree(proc.pid, "SIGTERM", { detached: process.platform !== "win32" });
       if (!state.killTimer) {
         state.killTimer = setTimeout(() => {
-          if (!state.finished) killProcessTree(proc.pid, "SIGKILL", { detached: process.platform !== "win32" });
+          if (state.finished) return;
+          killProcessTree(proc.pid, "SIGKILL", { detached: process.platform !== "win32" });
+          state.settleTimer = setTimeout(() => state.settle?.(), 5000);
         }, 5000);
       }
     }, config.jobs.hardTimeoutMs);
@@ -173,6 +180,7 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
       if (state.healthTimer) clearInterval(state.healthTimer);
       if (state.timeoutTimer) clearTimeout(state.timeoutTimer);
       if (state.killTimer) clearTimeout(state.killTimer);
+      if (state.settleTimer) clearTimeout(state.settleTimer);
       if (state.exitTimer) clearTimeout(state.exitTimer);
       release();
       finishJob(record.id, {
@@ -186,6 +194,13 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
       });
       const current = getJob(record.id);
       if (current) notifySession(ctx, "job-finished", renderBackgroundResult(current));
+    };
+
+    state.settle = () => {
+      if (state.finished) return;
+      proc.stdout?.destroy();
+      proc.stderr?.destroy();
+      finish(state.timedOut ? "timed_out" : state.aborted ? "aborted" : "failed", null, "SIGKILL");
     };
 
     proc.on("close", (code, sig) => {
@@ -249,10 +264,13 @@ export function registerJobs(pi: ExtensionAPI, config: HarnessConfig): void {
       }
       if (record.status === "running") {
         state.aborted = true;
+        if (state.healthTimer) clearInterval(state.healthTimer);
         killProcessTree(state.proc?.pid, "SIGTERM", { detached: process.platform !== "win32" });
         if (!state.killTimer) {
           state.killTimer = setTimeout(() => {
-            if (!state.finished) killProcessTree(state.proc?.pid, "SIGKILL", { detached: process.platform !== "win32" });
+            if (state.finished) return;
+            killProcessTree(state.proc?.pid, "SIGKILL", { detached: process.platform !== "win32" });
+            state.settleTimer = setTimeout(() => state.settle?.(), 5000);
           }, 5000);
         }
       }
